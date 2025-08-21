@@ -15,7 +15,7 @@ DEFAULT_SERVICE_TIME = 300
 
 
 class Pack:
-    def __init__(self, id, mpid, seq, inter_dist, mp_stats):
+    def __init__(self, id, mpid, seq, inter_dist, dist_to_from, mp_stats):
         self.id = id
         self.mpid = mpid
         self.seq = seq
@@ -25,6 +25,7 @@ class Pack:
         self.min_mp = stats["min_mp"]
         self.max_mp = stats["max_mp"]
         self.mean_mp = stats["mean_mp"]
+        self.dist_to_from = dist_to_from
 
     def first(self):
         return self.seq[0]
@@ -77,7 +78,8 @@ def build_packs(data: Data) -> list[Pack]:
     for idx, (mpid, ids) in enumerate(mp_orders.items()):
         seq = nn_sequence(ids, data)
         inter_dist = sum(data.safe_dist(a, b) for a, b in zip(seq[:-1], seq[1:]))
-        packs.append(Pack(idx, mpid, seq, inter_dist, data.mp_stats))
+        dist_to_from = data.safe_dist(WAREHOUSE_ID, seq[0]) + data.safe_dist(seq[-1], WAREHOUSE_ID)
+        packs.append(Pack(idx, mpid, seq, inter_dist, dist_to_from, data.mp_stats))
     return packs
 
 
@@ -156,8 +158,14 @@ def insertion_step(
 
 
 def insertion(packs: list[Pack], data: Data) -> tuple[dict[int, Route], list[Pack]]:
-    # Step 1: sort packs by size * mean_mp in descending order
-    sorted_packs = sorted(packs, key=lambda p: p.size * p.mean_mp, reverse=True)
+
+    # Step 1: define the order of packs
+    # Other options work not so good
+    # sorted_packs = sorted(packs, key=lambda p: (p.size * p.max_mp + p.inter_dist + p.dist_to_from), reverse=True)
+    # sorted_packs = sorted(packs, key=lambda p: (p.inter_dist + p.dist_to_from), reverse=True)
+    sorted_packs = sorted(packs, key=lambda p: (p.dist_to_from), reverse=True)
+
+    # Step 2: assign packs to couriers
     routes: dict[int, Route] = {c["ID"]: Route([], 0) for c in data.couriers}
     unassigned: list[Pack] = []
     for pack in tqdm(sorted_packs, desc="Insertion", unit="pack"):
