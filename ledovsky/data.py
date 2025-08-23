@@ -177,7 +177,7 @@ class Data:
         return None
 
     @lru_cache(maxsize=2_000_000)
-    def safe_dist(self, a, b):
+    def safe_dist(self, a, b) -> int:
         if a == b:
             return 0
         if a == WAREHOUSE_ID:
@@ -203,6 +203,7 @@ class Data:
                 return int(st) if isinstance(st, int) and st >= 0 else 300
         return 300
 
-    def orders_dist(self):
-        "Return a mapping from each order ID to its safe distance from the warehouse."
-        return {oid: self.safe_dist(WAREHOUSE_ID, oid) for oid in self.orders}
+    def seq_dist(self, seq: list[int]) -> int:
+        if len(seq) < 2:
+            return 0
+        return sum(self.safe_dist(a, b) for a, b in zip(seq[:-1], seq[1:]))

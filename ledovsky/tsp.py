@@ -1,0 +1,84 @@
+from .data import Data
+from .const import WAREHOUSE_ID
+from ortools.constraint_solver import pywrapcp, routing_enums_pb2
+
+
+def nn_sequence(ids, data: Data):
+    """From baseline.py"""
+    if not ids:
+        return []
+    start = min(ids, key=lambda x: data.safe_dist(WAREHOUSE_ID, x))
+    seq = [start]
+    remaining = set(ids)
+    remaining.remove(start)
+    cur_id = start
+    while remaining:
+        nxt = min(remaining, key=lambda x: data.safe_dist(cur_id, x))
+        seq.append(nxt)
+        remaining.remove(nxt)
+        cur_id = nxt
+    return seq
+
+
+def _get_routes(solution, routing, manager):
+    """Get vehicle routes from a solution and store them in an array."""
+    # Get vehicle routes and store them in a two dimensional array whose
+    # i,j entry is the jth location visited by vehicle i along its route.
+    routes = []
+    for route_nbr in range(routing.vehicles()):
+        index = routing.Start(route_nbr)
+        route = [manager.IndexToNode(index)]
+        while not routing.IsEnd(index):
+            index = solution.Value(routing.NextVar(index))
+            route.append(manager.IndexToNode(index))
+        routes.append(route)
+    return routes
+
+def ortools_tsp(ids: list[int], data: Data, keep_last: bool = False) -> tuple[list[int], int, int]:
+
+    if keep_last:
+        raise NotImplementedError("Need to implement keep last")
+
+    distance_matrix = []
+    for i in range(len(ids)):
+        row = []
+        for j in range(len(ids)):
+            row.append(data.safe_dist(ids[i], ids[j]))
+        distance_matrix.append(row)
+
+        # last = 0
+        # if keep_last:
+        #     last = len(ids) - 1
+
+    # manager = pywrapcp.RoutingIndexManager(
+    #     len(ids),
+    #     1, # num vehicles
+    #     [0], # starting idx 
+    #     [last], # ending idx
+    # )
+    manager = pywrapcp.RoutingIndexManager(len(ids), 1, 0)
+    def distance_callback(from_index, to_index):
+        """Returns the distance between the two nodes."""
+        # Convert from routing variable Index to distance matrix NodeIndex.
+        from_node = manager.IndexToNode(from_index)
+        to_node = manager.IndexToNode(to_index)
+        return distance_matrix[from_node][to_node]
+
+    routing = pywrapcp.RoutingModel(manager)
+    transit_callback_index = routing.RegisterTransitCallback(distance_callback)
+    routing.SetArcCostEvaluatorOfAllVehicles(transit_callback_index)
+
+    search_parameters = pywrapcp.DefaultRoutingSearchParameters()
+    search_parameters.first_solution_strategy = (
+        routing_enums_pb2.FirstSolutionStrategy.CHRISTOFIDES
+    )
+
+    solution = routing.SolveWithParameters(search_parameters)
+    routes = _get_routes(solution, routing, manager)
+    route = routes[0]
+    route = route[:-1]
+    # if not keep_last:
+    #     route = route[:-1]
+    assert len(route) == len(ids)
+    assert len(set(route)) == len(route)
+    return [ids[i] for i in route]
