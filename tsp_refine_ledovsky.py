@@ -1,5 +1,4 @@
-# Usage example:
-#   python tsp_refine_ledovsky.py --orders orders.json --couriers couriers.json --durations_json durations.json --durations_db durations.sqlite --input input_solution.json --output output_solution.json [--long-search]
+# python tsp_refine_ledovsky.py --orders orders.json --couriers couriers.json --durations_json durations.json --durations_db durations.sqlite --input input_solution.json --output output_solution.json [--long-search]
 import json
 import argparse
 from tqdm import tqdm
