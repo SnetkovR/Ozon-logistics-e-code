@@ -1,4 +1,4 @@
-# python tsp_refine_ledovsky.py --orders orders.json --couriers couriers.json --durations_json durations.json --durations_db durations.sqlite --input input_solution.json --output output_solution.json [--long-search]
+# python tsp_refine_ledovsky.py  --orders ml_ozon_logistic_dataSetOrders.json --couriers ml_ozon_logistic_dataSetCouriers.json --durations_json ml_ozon_logistic_dataDurations.json --durations_db durations.sqlite --input input_solution.json --output output_solution.json --long-search
 import json
 import argparse
 from tqdm import tqdm
@@ -22,12 +22,18 @@ def main():
 
     refined = {"routes": []}
     for route in tqdm(solution["routes"], desc="Refining routes"):
+        if len(route["route"]) <= 2:
+            refined["routes"].append(route)
+            continue
         seq = route["route"][:-1]
         new_seq = ortools_tsp(seq, data, long_search=args.long_search) + [0]
-        refined["routes"].append({
-            "courier_id": route["courier_id"],
-            "route": new_seq
-        })
+        if data.seq_dist(new_seq) < data.seq_dist(route["route"]):
+            refined["routes"].append({
+                "courier_id": route["courier_id"],
+                "route": new_seq
+            })
+        else:
+            refined["routes"].append(route)
 
     with open(args.output, "w") as f:
         json.dump(refined, f)

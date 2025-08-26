@@ -34,7 +34,7 @@ def _get_routes(solution, routing, manager):
         routes.append(route)
     return routes
 
-def ortools_tsp(ids: list[int], data: Data, keep_last: bool = False) -> tuple[list[int], int, int]:
+def ortools_tsp(ids: list[int], data: Data, keep_last: bool = False, long_search: bool = False) -> tuple[list[int], int, int]:
 
     if keep_last:
         raise NotImplementedError("Need to implement keep last")
@@ -70,8 +70,17 @@ def ortools_tsp(ids: list[int], data: Data, keep_last: bool = False) -> tuple[li
 
     search_parameters = pywrapcp.DefaultRoutingSearchParameters()
     search_parameters.first_solution_strategy = (
-        routing_enums_pb2.FirstSolutionStrategy.CHRISTOFIDES
+        routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
     )
+
+    if long_search:
+        search_parameters.local_search_metaheuristic = (
+            routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH)
+        search_parameters.log_search = True
+        if len(ids) > 100:
+            search_parameters.time_limit.seconds = 10
+        else:
+            search_parameters.time_limit.seconds = 3
 
     solution = routing.SolveWithParameters(search_parameters)
     routes = _get_routes(solution, routing, manager)
