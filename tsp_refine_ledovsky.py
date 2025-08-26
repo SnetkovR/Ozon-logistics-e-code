@@ -1,4 +1,5 @@
 
+# Sample command: python3 tsp_refine_ledovsky.py orders.json couriers.json durations.json durations.db solution_ledovsky.json refined_solution.json --long-search
 import json
 import argparse
 from tqdm import tqdm
