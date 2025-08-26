@@ -6,7 +6,7 @@ from pathlib import Path
 from collections import defaultdict
 from ledovsky.tsp import ortools_tsp, nn_sequence
 from ledovsky.data import Data, ram_mb
-from ledovsky.models import Pack, Route
+from ledovsky.models import Pack, Route, Packs
 from ledovsky.insert import insertion
 from ledovsky.alns import apply_alns
 
@@ -17,7 +17,7 @@ PENALTY = 3000
 DEFAULT_SERVICE_TIME = 300
 
 
-def build_packs(data: Data) -> list[Pack]:
+def build_packs(data: Data) -> tuple[list[Pack], int, int]:
     print("Build packs")
     mp_orders = defaultdict(list)
     for oid, o in data.orders.items():
@@ -36,7 +36,7 @@ def build_packs(data: Data) -> list[Pack]:
         inter_dist_total += data.seq_dist(seq)
         dist_to_from = data.safe_dist(WAREHOUSE_ID, seq[0]) + data.safe_dist(seq[-1], WAREHOUSE_ID)
         packs.append(Pack(idx, mpid, seq, inter_dist, dist_to_from, data.mp_stats))
-    return packs, inter_dist_total, inter_dist_total_before
+    return Packs.build(packs, data, {}), inter_dist_total, inter_dist_total_before
 
 
 def print_routes_stats(routes: dict[int, Route], unassigned: list[Pack]):
@@ -91,7 +91,12 @@ def main():
     packs, _, _ = build_packs(data)
     routes, unassigned = insertion(packs, data)
 
-    routes, unassigned = apply_alns(routes, data, unassigned, num_iterations=10000)
+    config = {
+        "l_max": 4,
+        "avg_n_removed": 12,
+    }
+    print("Apply ALNS...")
+    routes, unassigned = apply_alns(packs, routes, data, unassigned, num_iterations=10000, config=config)
     print_routes_stats(routes, unassigned)
     output = routes_to_output(routes)
     Path(args.output).write_text(json.dumps(output, indent=2), encoding="utf-8")

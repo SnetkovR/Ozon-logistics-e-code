@@ -1,7 +1,7 @@
 from tqdm import tqdm
 
 from .data import Data
-from .models import Pack, Route
+from .models import Pack, Route, Packs
 from .const import WAREHOUSE_ID, MAX_WORK_TIME, PENALTY
 
 
@@ -37,7 +37,7 @@ def find_optimal_insertion(seq: list[Pack], pack: Pack, data: Data) -> tuple[int
 
 def insertion_step(
     routes: dict[int, Route], pack: Pack, data: Data
-) -> dict[int, Route] | None:
+) -> tuple[dict[int, Route] | None, int | None]:
     """
     Determine the best courier to insert a Pack based on minimal combined cost (travel + service time),
     and update the routes by inserting the pack if a courier can accommodate it within MAX_WORK_TIME.
@@ -69,29 +69,29 @@ def insertion_step(
             best_cid = cid
             best_idx = idx
     if best_cid is None:
-        return None
+        return None, None
     route = routes[best_cid]
     route.seq = route.seq[:best_idx] + [pack] + route.seq[best_idx:]
     route.total_time += best_cost
     route.inter_dist += pack.inter_dist
     route.service_time += best_st
     route.intra_dist = route.total_time - route.inter_dist - route.service_time
-    return routes
+    return routes, best_cid
 
 
-def insertion(packs: list[Pack], data: Data) -> tuple[dict[int, Route], list[Pack]]:
+def insertion(packs: Packs, data: Data) -> tuple[dict[int, Route], list[Pack]]:
 
     # Step 1: define the order of packs
     # Other options work not so good
     # sorted_packs = sorted(packs, key=lambda p: (p.size * p.max_mp + p.inter_dist + p.dist_to_from), reverse=True)
     # sorted_packs = sorted(packs, key=lambda p: (p.inter_dist + p.dist_to_from), reverse=True)
-    sorted_packs = sorted(packs, key=lambda p: (p.dist_to_from), reverse=True)
+    sorted_packs = sorted(packs.packs_list, key=lambda p: (p.dist_to_from), reverse=True)
 
     # Step 2: assign packs to couriers
     routes: dict[int, Route] = {c["ID"]: Route([], 0) for c in data.couriers}
     unassigned: list[Pack] = []
     for pack in tqdm(sorted_packs, desc="Insertion", unit="pack"):
-        res = insertion_step(routes, pack, data)
+        res, _ = insertion_step(routes, pack, data)
         if res is None:
             unassigned.append(pack)
         else:

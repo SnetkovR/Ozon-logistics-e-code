@@ -153,12 +153,14 @@ class Data:
             .rename(columns={"ID": "cid", "MpID": "mpid", "ServiceTime": "service_time"})
         )
         self.couriers_df["service_time"] = self.couriers_df["service_time"].fillna(300).astype(int)
+
         # Compute micro-polygon stats
         stats = self.couriers_df.groupby("mpid")["service_time"].agg(
             min_mp="min", max_mp="max", mean_mp="mean"
         )
         self.mp_stats = stats.to_dict("index")
         print(f"MP stats computed: {len(self.mp_stats)} micro-polygons")
+        self.couriers_dict = {c["ID"]: {s["MpID"]: int(s.get("ServiceTime", 300)) for s in c.get("ServiceTimeInMps", [])} for c in self.couriers}
 
     @lru_cache(maxsize=2_000_000)
     def direct(self, a, b):
@@ -194,14 +196,7 @@ class Data:
         return 10_000_000
 
     def get_service_time(self, courier_id, mp_id):
-        c = next((c for c in self.couriers if c["ID"] == courier_id), None)
-        if not c:
-            return 300
-        for s in c.get("ServiceTimeInMps", []):
-            if s.get("MpID") == mp_id:
-                st = s.get("ServiceTime", 300)
-                return int(st) if isinstance(st, int) and st >= 0 else 300
-        return 300
+        return self.couriers_dict.get(courier_id, {}).get(mp_id, 300)
 
     def seq_dist(self, seq: list[int]) -> int:
         if len(seq) < 2:
