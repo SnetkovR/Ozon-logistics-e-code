@@ -1,3 +1,6 @@
+from .data import Data
+
+
 class Pack:
     def __init__(self, id, mpid, seq, inter_dist, dist_to_from, mp_stats):
         self.id = id
@@ -17,6 +20,9 @@ class Pack:
 
     def last(self):
         return self.seq[-1]
+    
+    def service_time(self, cid: int, data: Data):
+        return self.size * data.get_service_time(cid, self.mpid)
 
 
 class Route:

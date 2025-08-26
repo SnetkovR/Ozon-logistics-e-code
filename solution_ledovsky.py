@@ -8,6 +8,7 @@ from ledovsky.tsp import ortools_tsp, nn_sequence
 from ledovsky.data import Data, ram_mb
 from ledovsky.models import Pack, Route
 from ledovsky.insert import insertion
+from ledovsky.alns import apply_alns
 
 
 WAREHOUSE_ID = 0
@@ -89,6 +90,8 @@ def main():
     )
     packs, _, _ = build_packs(data)
     routes, unassigned = insertion(packs, data)
+
+    routes, unassigned = apply_alns(routes, data, unassigned, num_iterations=10000)
     print_routes_stats(routes, unassigned)
     output = routes_to_output(routes)
     Path(args.output).write_text(json.dumps(output, indent=2), encoding="utf-8")
