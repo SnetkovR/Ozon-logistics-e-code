@@ -185,6 +185,38 @@ def remove_string(
     route.seq = route.seq[:start] + route.seq[end:]
     return removed
 
+def remove_split_string(
+    routes: dict[int, Route], cid: int, pack_id: int, length: int, m:int, rng: rnd.Generator
+) -> list[Pack]:
+    """
+    Operates as remove_string for length + m. but preserves random m packs
+    """
+    if cid not in routes:
+        raise KeyError(f"Courier id {cid} not in routes")
+    route = routes[cid]
+    idx = next((i for i, pack in enumerate(route.seq) if pack.id == pack_id), None)
+    if idx is None:
+        raise ValueError(f"Pack id {pack_id} not in route for courier {cid}")
+    # determine slice bounds for length + m
+    total_len = length + m
+    start_min = max(0, idx - total_len + 1)
+    start_max = idx
+    start = rng.integers(start_min, start_max + 1)
+    end = min(start + total_len, len(route.seq))
+    full_slice = route.seq[start:end]
+    # randomly select m items to preserve
+    preserve_count = min(m, len(full_slice))
+    if preserve_count > 0:
+        indices = rng.choice(len(full_slice), size=preserve_count, replace=False)
+        preserved_ids = {full_slice[i].id for i in indices}
+    else:
+        preserved_ids = set()
+    # split preserved and removed
+    removed = [pack for pack in full_slice if pack.id not in preserved_ids]
+    new_slice = [pack for pack in full_slice if pack.id in preserved_ids]
+    # reconstruct sequence
+    route.seq = route.seq[:start] + new_slice + route.seq[end:]
+    return removed
 
 def apply_alns(
     packs: Packs,
