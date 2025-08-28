@@ -1,4 +1,5 @@
 import numpy as np
+from typing import Optional
 
 from .const import WAREHOUSE_ID
 from .data import Data
@@ -61,7 +62,7 @@ class Route:
 
 class Packs:
     @classmethod
-    def build(cls, packs: list[Pack], data: Data, routes: dict[int, Route] | None = None):
+    def build(cls, packs: list[Pack], data: Data, routes: Optional[dict[int, Route]] = None):
         # compute distance matrix
         dist_matrix = [[0] * len(packs) for _ in range(len(packs))]
         for i in range(len(packs)):
@@ -108,7 +109,7 @@ class Packs:
         """
         self._pack_to_cid.pop(pack_idx, None)
 
-    def courier_of_pack(self, pack_idx: int) -> int | None:
+    def courier_of_pack(self, pack_idx: int) -> Optional[int]:
         """
         Get the courier id assigned to a pack index, or None if unassigned.
         """

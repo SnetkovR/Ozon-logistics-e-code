@@ -1,5 +1,6 @@
 import copy
 import random
+from typing import Optional
 
 import numpy as np
 import numpy.random as rnd
@@ -255,7 +256,7 @@ def apply_alns(
     packs: Packs,
     routes: dict[int, Route],
     data: Data,
-    unassigned: list[Pack] | None = None,
+    unassigned: Optional[list[Pack]] = None,
     config: dict = None,
 ) -> tuple[dict[int, Route], list[Pack]]:
     # reinit packs to account set routes

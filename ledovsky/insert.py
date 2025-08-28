@@ -1,4 +1,5 @@
 from tqdm import tqdm
+from typing import Optional
 import numpy.random as rnd
 
 from .data import Data
@@ -11,7 +12,7 @@ def find_optimal_insertion(
     pack: Pack,
     data: Data,
     blink_rate: int = 0,
-    rng: rnd.Generator | None = None,
+    rng: Optional[rnd.Generator] = None,
 ) -> tuple[int, int]:
     """
     Calculate the optimal position to insert a Pack into an existing sequence of Packs.
@@ -51,8 +52,8 @@ def insertion_step(
     pack: Pack,
     data: Data,
     blink_rate: int = 0,
-    rng: rnd.Generator | None = None,
-) -> tuple[dict[int, Route] | None, int | None]:
+    rng: Optional[rnd.Generator] = None,
+) -> tuple[Optional[dict[int, Route]], Optional[int]]:
     """
     Determine the best courier to insert a Pack based on minimal combined cost (travel + service time),
     and update the routes by inserting the pack if a courier can accommodate it within MAX_WORK_TIME.
@@ -95,6 +96,9 @@ def insertion_step(
 
 
 def insertion(packs: Packs, data: Data) -> tuple[dict[int, Route], list[Pack]]:
+    """
+    Insert packs into couriers' routes.
+    """
     # Step 1: define the order of packs
     # Other options work not so good
     # sorted_packs = sorted(packs, key=lambda p: (p.size * p.max_mp + p.inter_dist + p.dist_to_from), reverse=True)
