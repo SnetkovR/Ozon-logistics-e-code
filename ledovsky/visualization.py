@@ -26,6 +26,8 @@ class Visualizer:
         
         fig = go.Figure()
         color_map = {}
+        marker_color_map = {mpid: self.colors[idx % len(self.colors)] for idx, mpid in enumerate(self.data.mp_stats.keys())}
+        marker_color_map[0] = '#000000'
         
         sorted_routes = sorted(solution['routes'], key=lambda x: x['courier_id'])
         for idx, vehicle in enumerate(sorted_routes):
@@ -35,6 +37,7 @@ class Visualizer:
             # vectorized list comprehension
             lats = [self.data.orders[pid]['Lat'] for pid in vehicle['route']]
             lons = [self.data.orders[pid]['Long'] for pid in vehicle['route']]
+            mpids = [self.data.orders[pid]['MpId'] for pid in vehicle['route']]
 
             fig.add_trace(go.Scattermapbox(
                 name=f"Courier {courier_id+1}",
@@ -43,7 +46,7 @@ class Visualizer:
                 lon=lons,
                 marker=dict(
                     symbol='circle',
-                    color=color_map[courier_id],
+                    color=[marker_color_map[mpid] for mpid in mpids],
                     size=6
                 ),
                 line=dict(
@@ -51,7 +54,7 @@ class Visualizer:
                     width=2
                 ),
                 hoverinfo="text",
-                text=[f"Courier {courier_id+1} | Point {i}" for i in range(len(lats))],
+                text=[f"Courier {courier_id+1} | Point {i} | Total time {self.data.seq_dist(vehicle['route'])}" for i in range(len(lats))],
             ))
 
         fig.update_layout(
