@@ -114,6 +114,25 @@ def best_insertion(state: CvrpState, rng: rnd.Generator):
     return state
 
 
+def insertion_w_blinks(state: CvrpState, rng: rnd.Generator):
+    inserted = []
+    # unassigned = sorted(state.unassigned, key=lambda p: (p.dist_to_from), reverse=True)
+    unassigned = sorted(state.unassigned, key=lambda p: (p.dist_to_from), reverse=False)
+    # unassigned = state.unassigned
+    rng.shuffle(unassigned)
+    for i in range(len(unassigned)):
+        pack = unassigned[i]
+        routes, cid = insertion_step(state.routes, pack, state.data, blink_rate=state.config["gamma"], rng=rng)
+        state.packs.assign_pack(pack.id, cid)
+        if routes is not None:
+            state.routes = routes
+            inserted.append(i)
+    state.unassigned = [
+        pack for i, pack in enumerate(state.unassigned) if i not in inserted
+    ]
+    return state
+
+
 def sisr_destruction(state: CvrpState, rng: rnd.Generator):
     """
     String removal: remove substrings from up to k distinct routes based on adjacency.
@@ -146,7 +165,23 @@ def sisr_destruction(state: CvrpState, rng: rnd.Generator):
         if l_t_max <= 0:
             continue
         l_t = int(np.floor(rng.random() * l_t_max + 1))
-        string_removed = remove_string(state.routes, cid_t, pack_id, l_t, rng)
+
+        is_split_string = l_t > 3 and rng.random() < state.config["alpha"]
+        if is_split_string:
+            # exponential distribution for m
+            seq_len = len(state.routes[cid_t].seq)
+            max_m = max(0, seq_len - l_t)
+            m = 0
+            if max_m >= 1:
+                m = 1
+                while rng.random() <= state.config["beta"] and m < max_m:
+                    m += 1
+            string_removed = remove_split_string(
+                state.routes, cid_t, pack_id, l_t, m, rng
+            )
+        else:
+            string_removed = remove_string(state.routes, cid_t, pack_id, l_t, rng)
+
         removed.extend(string_removed)
         removed_routes.add(cid_t)
         # update route metrics after removal
@@ -189,7 +224,7 @@ def remove_split_string(
     routes: dict[int, Route], cid: int, pack_id: int, length: int, m:int, rng: rnd.Generator
 ) -> list[Pack]:
     """
-    Operates as remove_string for length + m. but preserves random m packs
+    Operates as remove_string for length + m. but preserves random m consecutive packs
     """
     if cid not in routes:
         raise KeyError(f"Courier id {cid} not in routes")
@@ -204,16 +239,15 @@ def remove_split_string(
     start = rng.integers(start_min, start_max + 1)
     end = min(start + total_len, len(route.seq))
     full_slice = route.seq[start:end]
+    if len(full_slice) == 0:
+        return []
     # select m consecutive items to preserve
     preserve_count = min(m, len(full_slice))
-    if preserve_count > 0:
-        start_preserve = rng.integers(0, len(full_slice) - preserve_count + 1)
-        preserved_ids = {
-            pack.id 
-            for pack in full_slice[start_preserve:start_preserve + preserve_count]
-        }
-    else:
-        preserved_ids = set()
+    start_preserve = rng.integers(0, len(full_slice) - preserve_count + 1)
+    preserved_ids = {
+        pack.id 
+        for pack in full_slice[start_preserve:start_preserve + preserve_count]
+    }
     # split preserved and removed
     removed = [pack for pack in full_slice if pack.id not in preserved_ids]
     new_slice = [pack for pack in full_slice if pack.id in preserved_ids]
@@ -226,20 +260,19 @@ def apply_alns(
     routes: dict[int, Route],
     data: Data,
     unassigned: list[Pack] | None = None,
-    seed: int = 42,
-    num_iterations: int = 10000,
     config: dict = None,
 ) -> tuple[dict[int, Route], list[Pack]]:
     # reinit packs to account set routes
     packs = Packs.build(packs.packs_list, data, routes)
 
+    seed = config.get("seed", 42)
     alns = ALNS(rnd.default_rng(seed))
     # alns.add_destroy_operator(random_removal)
     alns.add_destroy_operator(sisr_destruction)
-    alns.add_repair_operator(best_insertion)
+    alns.add_repair_operator(insertion_w_blinks)
     select = RandomSelect(num_destroy=1, num_repair=1)
     accept = HillClimbing()
-    stop = MaxIterations(num_iterations)
+    stop = MaxIterations(config["num_iterations"])
 
     init_state = CvrpState(routes, data, packs, unassigned, config=config)
 
