@@ -1,3 +1,5 @@
+from tqdm import tqdm
+
 from .data import Data
 from .const import WAREHOUSE_ID
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
@@ -91,3 +93,21 @@ def ortools_tsp(ids: list[int], data: Data, keep_last: bool = False, long_search
     assert len(route) == len(ids)
     assert len(set(route)) == len(route)
     return [ids[i] for i in route]
+
+
+def refine_solution_tsp(solution: dict, data: Data, long_search: bool = False):
+    refined = {"routes": []}
+    for route in tqdm(solution["routes"], desc="Refining routes"):
+        if len(route["route"]) <= 2:
+            refined["routes"].append(route)
+            continue
+        seq = route["route"][:-1]
+        new_seq = ortools_tsp(seq, data, long_search=long_search) + [0]
+        if data.seq_dist(new_seq) < data.seq_dist(route["route"]):
+            refined["routes"].append({
+                "courier_id": route["courier_id"],
+                "route": new_seq
+            })
+        else:
+            refined["routes"].append(route)
+    return refined

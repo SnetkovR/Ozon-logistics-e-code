@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 from collections import defaultdict
-from ledovsky.tsp import ortools_tsp, nn_sequence
+from ledovsky.tsp import ortools_tsp, nn_sequence, refine_solution_tsp
 from ledovsky.data import Data, ram_mb
 from ledovsky.models import Pack, Route, Packs
 from ledovsky.insert import insertion
@@ -94,12 +94,23 @@ def main():
     config = {
         "l_max": 4,
         "avg_n_removed": 12,
+        "alpha": 0.5,  # ruin split rate
+        "beta": 0.99,  # split depth (1 -> depth is max, 0 -> depth is 1)
+        "gamma": 0.01,  # insert blink rate
+        "seed": 100,
+        "num_iterations": 10000,
+        "tsp": True,
     }
     print("Apply ALNS...")
-    routes, unassigned = apply_alns(packs, routes, data, unassigned, num_iterations=10000, config=config)
+    routes, unassigned = apply_alns(packs, routes, data, unassigned, config=config)
     print_routes_stats(routes, unassigned)
-    output = routes_to_output(routes)
-    Path(args.output).write_text(json.dumps(output, indent=2), encoding="utf-8")
+    solution = routes_to_output(routes)
+
+    if config["tsp"]:
+        print("Apply TSP")
+        solution = refine_solution_tsp(solution, data)
+
+    Path(args.output).write_text(json.dumps(solution, indent=2), encoding="utf-8")
     print(f"Saved {args.output}")
 
 

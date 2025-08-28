@@ -1,11 +1,18 @@
 from tqdm import tqdm
+import numpy.random as rnd
 
 from .data import Data
 from .models import Pack, Route, Packs
 from .const import WAREHOUSE_ID, MAX_WORK_TIME, PENALTY
 
 
-def find_optimal_insertion(seq: list[Pack], pack: Pack, data: Data) -> tuple[int, int]:
+def find_optimal_insertion(
+    seq: list[Pack],
+    pack: Pack,
+    data: Data,
+    blink_rate: int = 0,
+    rng: rnd.Generator | None = None,
+) -> tuple[int, int]:
     """
     Calculate the optimal position to insert a Pack into an existing sequence of Packs.
 
@@ -21,6 +28,9 @@ def find_optimal_insertion(seq: list[Pack], pack: Pack, data: Data) -> tuple[int
     best_add = None
     n = len(seq)
     for idx in range(n + 1):
+        blink = False
+        if rng is not None and rng.random() < blink_rate:
+            blink = True
         prev_last = WAREHOUSE_ID if idx == 0 else seq[idx - 1].last()
         next_first = WAREHOUSE_ID if idx == n else seq[idx].first()
         add = (
@@ -29,14 +39,19 @@ def find_optimal_insertion(seq: list[Pack], pack: Pack, data: Data) -> tuple[int
             - data.safe_dist(prev_last, next_first)
             + pack.inter_dist
         )
-        if best_add is None or add < best_add:
+        if best_add is None or (add < best_add and not blink):
             best_add = add
             best_idx = idx
+    
     return best_idx, best_add
 
 
 def insertion_step(
-    routes: dict[int, Route], pack: Pack, data: Data
+    routes: dict[int, Route],
+    pack: Pack,
+    data: Data,
+    blink_rate: int = 0,
+    rng: rnd.Generator | None = None,
 ) -> tuple[dict[int, Route] | None, int | None]:
     """
     Determine the best courier to insert a Pack based on minimal combined cost (travel + service time),
@@ -56,7 +71,7 @@ def insertion_step(
     best_st = None
     best_idx = None
     for cid, route in routes.items():
-        idx, add = find_optimal_insertion(route.seq, pack, data)
+        idx, add = find_optimal_insertion(route.seq, pack, data, blink_rate, rng)
         st = pack.size * data.get_service_time(cid, pack.mpid)
         total = add + st
         if route.total_time + total > MAX_WORK_TIME:
@@ -80,12 +95,13 @@ def insertion_step(
 
 
 def insertion(packs: Packs, data: Data) -> tuple[dict[int, Route], list[Pack]]:
-
     # Step 1: define the order of packs
     # Other options work not so good
     # sorted_packs = sorted(packs, key=lambda p: (p.size * p.max_mp + p.inter_dist + p.dist_to_from), reverse=True)
     # sorted_packs = sorted(packs, key=lambda p: (p.inter_dist + p.dist_to_from), reverse=True)
-    sorted_packs = sorted(packs.packs_list, key=lambda p: (p.dist_to_from), reverse=True)
+    sorted_packs = sorted(
+        packs.packs_list, key=lambda p: (p.dist_to_from), reverse=True
+    )
 
     # Step 2: assign packs to couriers
     routes: dict[int, Route] = {c["ID"]: Route([], 0) for c in data.couriers}

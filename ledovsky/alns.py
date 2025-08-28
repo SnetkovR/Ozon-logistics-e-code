@@ -166,16 +166,12 @@ def sisr_destruction(state: CvrpState, rng: rnd.Generator):
             continue
         l_t = int(np.floor(rng.random() * l_t_max + 1))
 
-        is_split_string = l_t > 3 and rng.random() < state.config["alpha"]
+        max_m = len(route.seq) - l_t
+        is_split_string = l_t > 2 and max_m > 0 and rng.random() < state.config["alpha"]
         if is_split_string:
-            # exponential distribution for m
-            seq_len = len(state.routes[cid_t].seq)
-            max_m = max(0, seq_len - l_t)
-            m = 0
-            if max_m >= 1:
-                m = 1
-                while rng.random() <= state.config["beta"] and m < max_m:
-                    m += 1
+            m = 1
+            while rng.random() <= state.config["beta"] and m < max_m:
+                m += 1
             string_removed = remove_split_string(
                 state.routes, cid_t, pack_id, l_t, m, rng
             )

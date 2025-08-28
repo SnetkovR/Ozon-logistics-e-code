@@ -20,10 +20,10 @@ def main():
     with open(args.input) as f:
         solution = json.load(f)
 
-    refined = refine_solution_tsp(solution, data, long_search=args.long_search)
+    solution = refine_solution_tsp(solution, data, long_search=args.long_search)
 
     with open(args.output, "w") as f:
-        json.dump(refined, f)
+        json.dump(solution, f)
 
 if __name__ == "__main__":
     main()
