@@ -3,7 +3,7 @@ import json
 import argparse
 from tqdm import tqdm
 from ledovsky.data import Data
-from ledovsky.tsp import ortools_tsp
+from ledovsky.tsp import refine_solution_tsp
 
 def main():
     parser = argparse.ArgumentParser(description="Refine routes in a solution JSON using OR-Tools TSP.")
@@ -20,20 +20,7 @@ def main():
     with open(args.input) as f:
         solution = json.load(f)
 
-    refined = {"routes": []}
-    for route in tqdm(solution["routes"], desc="Refining routes"):
-        if len(route["route"]) <= 2:
-            refined["routes"].append(route)
-            continue
-        seq = route["route"][:-1]
-        new_seq = ortools_tsp(seq, data, long_search=args.long_search) + [0]
-        if data.seq_dist(new_seq) < data.seq_dist(route["route"]):
-            refined["routes"].append({
-                "courier_id": route["courier_id"],
-                "route": new_seq
-            })
-        else:
-            refined["routes"].append(route)
+    refined = refine_solution_tsp(solution, data, long_search=args.long_search)
 
     with open(args.output, "w") as f:
         json.dump(refined, f)
