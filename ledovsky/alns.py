@@ -204,11 +204,14 @@ def remove_split_string(
     start = rng.integers(start_min, start_max + 1)
     end = min(start + total_len, len(route.seq))
     full_slice = route.seq[start:end]
-    # randomly select m items to preserve
+    # select m consecutive items to preserve
     preserve_count = min(m, len(full_slice))
     if preserve_count > 0:
-        indices = rng.choice(len(full_slice), size=preserve_count, replace=False)
-        preserved_ids = {full_slice[i].id for i in indices}
+        start_preserve = rng.integers(0, len(full_slice) - preserve_count + 1)
+        preserved_ids = {
+            pack.id 
+            for pack in full_slice[start_preserve:start_preserve + preserve_count]
+        }
     else:
         preserved_ids = set()
     # split preserved and removed
