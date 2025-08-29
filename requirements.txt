@@ -2,3 +2,6 @@ ijson==3.2.3
 tqdm
 psutil
 pandas
+alns==7.0.0
+ortools==9.14.6206
+plotly==6.3.0
