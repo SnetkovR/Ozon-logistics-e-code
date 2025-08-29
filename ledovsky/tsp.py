@@ -70,8 +70,8 @@ def ortools_tsp(ids: list[int], data: Data, keep_last: bool = False, long_search
     transit_callback_index = routing.RegisterTransitCallback(distance_callback)
     routing.SetArcCostEvaluatorOfAllVehicles(transit_callback_index)
 
-    for i in range(1, len(ids)):
-        routing.AddDisjunction([manager.NodeToIndex(i)], 3000)
+    # for i in range(1, len(ids)):
+    #     routing.AddDisjunction([manager.NodeToIndex(i)], 3000)
 
     search_parameters = pywrapcp.DefaultRoutingSearchParameters()
     search_parameters.use_full_propagation = False
