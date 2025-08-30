@@ -15,6 +15,7 @@ import numpy as np
 from pathlib import Path
 from functools import lru_cache
 from collections import defaultdict, Counter
+from typing import List, Dict, Tuple, Optional
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 from ortools.linear_solver import pywraplp
 import tqdm
@@ -455,7 +456,7 @@ def save_routes_to_json_optimized(solution_filename, orders_data, couriers_file,
         json.dump({"routes": routes_assignment}, f, ensure_ascii=False, indent=2)
 
 
-def print_routes_stats(routes: dict[int, Route], unassigned: list[Pack]):
+def print_routes_stats(routes: Dict[int, Route], unassigned: List[Pack]):
     """Print statistics about routes"""
     total_time = 0
     inner_dist = 0
@@ -475,7 +476,7 @@ def print_routes_stats(routes: dict[int, Route], unassigned: list[Pack]):
     print(f"Penalty: {penalty}s")
 
 
-def routes_to_output(routes: dict[int, Route]) -> dict:
+def routes_to_output(routes: Dict[int, Route]) -> Dict:
     """Convert routes to output format"""
     full_routes = []
     for cid, route in routes.items():
@@ -625,7 +626,7 @@ def main():
         id_to_mpid[oid] = mpid
         mpid_to_ids[mpid].append(oid)
     
-    routes: dict[int, Route] = {}
+    routes: Dict[int, Route] = {}
     all_packs = []
     for i, (cid, r) in enumerate(zip(accepted_couriers, accepted_routes)):
         r = r[1:-1]
@@ -685,7 +686,7 @@ def main():
         # Use custom TSP optimization like in the original notebook
         from ortools.constraint_solver import pywrapcp, routing_enums_pb2
         
-        def custom_tsp_refinement(ids: list[int], data, start_order: list[int] | None = None) -> list[int]:
+        def custom_tsp_refinement(ids: List[int], data, start_order: List[int] = None) -> List[int]:
             """
             Решает задачу коммивояжера с OR-Tools, используя GUIDED_LOCAL_SEARCH.
             
@@ -693,7 +694,7 @@ def main():
             data: объект с методом safe_dist(i, j)
             start_order: optional, список ID в желаемом порядке для стартового решения
             """
-            def route_cost(route_ids: list[int]) -> int:
+            def route_cost(route_ids: List[int]) -> int:
                 cost = 0
                 prev = 0  # depot
                 for node in route_ids:
