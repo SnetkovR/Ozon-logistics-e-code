@@ -5,4 +5,3 @@ pandas
 alns==7.0.0
 ortools==9.14.6206
 plotly==6.3.0
-numpy==2.2.6
