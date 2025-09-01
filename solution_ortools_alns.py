@@ -49,13 +49,14 @@ def connect_db(db_path):
 class OptimizedDistanceManager:
     """Оптимизированный менеджер для работы с матрицами расстояний"""
     
-    def __init__(self, order_distances_path: str, mp_distances_path: str = None):
+    def __init__(self, order_distances_path: str, mp_distances_path: str = None, order_id_map_path: str = None):
         """
         Инициализация менеджера расстояний
         
         Args:
             order_distances_path: путь к бинарной матрице расстояний между заказами
             mp_distances_path: путь к бинарной матрице расстояний между микрополигонами
+            order_id_map_path: путь к файлу маппинга ID заказов
         """
         print("Loading distance matrices...")
         self.order_matrix = DistanceMatrix(order_distances_path)
@@ -67,6 +68,17 @@ class OptimizedDistanceManager:
         else:
             self.mp_matrix = None
             print("Micropolygon distance matrix not found, will use fallback")
+        
+        # Загружаем маппинг ID заказов
+        self.order_id_to_index = {}
+        if order_id_map_path and Path(order_id_map_path).exists():
+            with open(order_id_map_path, 'r') as f:
+                for index, line in enumerate(f):
+                    order_id = int(line.strip())
+                    self.order_id_to_index[order_id] = index
+            print(f"Loaded order ID mapping: {len(self.order_id_to_index)} orders")
+        else:
+            print("Order ID mapping not found, using direct mapping")
         
         # Кэш для часто используемых расстояний
         self._distance_cache = {}
@@ -118,16 +130,16 @@ class OptimizedDistanceManager:
                     else:
                         to_id = mpid_to_id_from[ids[j]]
                     
-                    # Используем предвычисленную матрицу
+                    # Используем предвычисленную матрицу с правильным маппингом
                     if from_id == WAREHOUSE_ID:
                         from_idx = 0
                     else:
-                        from_idx = from_id
+                        from_idx = self.order_id_to_index.get(from_id, from_id)
                     
                     if to_id == WAREHOUSE_ID:
                         to_idx = 0
                     else:
-                        to_idx = to_id
+                        to_idx = self.order_id_to_index.get(to_id, to_id)
                     
                     dist_matrix[i, j] = self.get_order_distance(from_idx, to_idx)
         
@@ -138,12 +150,12 @@ class OptimizedDistanceManager:
         if order1_id == WAREHOUSE_ID:
             idx1 = 0
         else:
-            idx1 = order1_id
+            idx1 = self.order_id_to_index.get(order1_id, order1_id)
         
         if order2_id == WAREHOUSE_ID:
             idx2 = 0
         else:
-            idx2 = order2_id
+            idx2 = self.order_id_to_index.get(order2_id, order2_id)
         
         return self.get_order_distance(idx1, idx2)
 
@@ -353,7 +365,7 @@ def save_routes_to_json_optimized_single_assignment(route_dists, orders_data, co
     return sorted(route_dists_new)[::-1]
 
 
-def build_baseline_routes(filename='routes_first_step.json', timelimit=120, mpid_to_inter_dist=None, mpid_to_seq=None, orders_data=None, distance_manager=None):
+def build_baseline_routes(filename='routes_first_step.json', timelimit=20, mpid_to_inter_dist=None, mpid_to_seq=None, orders_data=None, distance_manager=None):
     """Build baseline routes using CVRP"""
     
     np.fill_diagonal(dist_matrix, 0)
@@ -634,7 +646,8 @@ def main():
     # Initialize optimized distance manager
     distance_manager = OptimizedDistanceManager(
         order_distances_path=args.order_distances,
-        mp_distances_path=args.mp_distances
+        mp_distances_path=args.mp_distances,
+        order_id_map_path="data/processed/order_id_map.txt"
     )
     
     # Connect to database (fallback for compatibility)
@@ -691,7 +704,7 @@ def main():
     
     # Step 1: Build baseline routes
     print("Step 1: Building baseline routes...")
-    build_baseline_routes(filename='routes_first_step.json', timelimit=200, 
+    build_baseline_routes(filename='routes_first_step.json', timelimit=20, 
                          mpid_to_inter_dist=mpid_to_inter_dist, mpid_to_seq=mpid_to_seq, orders_data=data.orders, distance_manager=distance_manager)
     
     # Load first step results
@@ -707,7 +720,7 @@ def main():
     
     # Step 2: Optimize with reduced courier set
     print("Step 2: Optimizing with reduced courier set...")
-    build_baseline_routes(filename='routes_second_step.json', timelimit=400,
+    build_baseline_routes(filename='routes_second_step.json', timelimit=40,
                          mpid_to_inter_dist=mpid_to_inter_dist, mpid_to_seq=mpid_to_seq, orders_data=data.orders, distance_manager=distance_manager)
     
     # Step 3: Optimize courier assignment
@@ -837,7 +850,7 @@ def main():
             # Параметры поиска
             search_parameters = pywrapcp.DefaultRoutingSearchParameters()
             search_parameters.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
-            search_parameters.time_limit.seconds = 10
+            search_parameters.time_limit.seconds = 5
             search_parameters.log_search = False  # можно True для дебага
             search_parameters.use_full_propagation = False
 
