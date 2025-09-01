@@ -9,23 +9,23 @@ START_TIME=$(date +%s)
 log() { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 
 # Проверяем наличие необходимых файлов
-if [ ! -f "ml_ozon_logistic_dataSetOrders.json" ]; then
-    echo "❌ Файл ml_ozon_logistic_dataSetOrders.json не найден"
+if [ ! -f "/app/data/test/ml_ozon_logistic_dataSetOrders.json" ]; then
+    echo "❌ Файл /app/data/test/ml_ozon_logistic_dataSetOrders.json не найден"
     exit 1
 fi
 
-if [ ! -f "ml_ozon_logistic_dataSetCouriers.json" ]; then
-    echo "❌ Файл ml_ozon_logistic_dataSetCouriers.json не найден"
+if [ ! -f "/app/data/test/ml_ozon_logistic_dataSetCouriers.json" ]; then
+    echo "❌ Файл /app/data/test/ml_ozon_logistic_dataSetCouriers.json не найден"
     exit 1
 fi
 
-if [ ! -f "ml_ozon_logistic_dataDurations.json" ]; then
-    echo "❌ Файл ml_ozon_logistic_dataDurations.json не найден"
+if [ ! -f "/app/data/test/ml_ozon_logistic_dataDurations.json" ]; then
+    echo "❌ Файл /app/data/test/ml_ozon_logistic_dataDurations.json не найден"
     exit 1
 fi
 
-if [ ! -f "durations.sqlite" ]; then
-    echo "❌ Файл durations.sqlite не найден"
+if [ ! -f "/app/data/test/durations.sqlite" ]; then
+    echo "❌ Файл /app/data/test/durations.sqlite не найден"
     exit 1
 fi
 
@@ -37,14 +37,14 @@ make -s build
 
 log '📊 Предобработка ID и матрицы времени обслуживания...'
 python3 bin/preprocess_ids.py \
-  --orders ml_ozon_logistic_dataSetOrders.json \
-  --couriers ml_ozon_logistic_dataSetCouriers.json \
+  --orders /app/data/test/ml_ozon_logistic_dataSetOrders.json \
+  --couriers /app/data/test/ml_ozon_logistic_dataSetCouriers.json \
   --out-dir data/processed
 
 log '🗺️ Генерация матрицы расстояний между заказами...'
 bin/distance_mat \
   data/processed/order_id_map.txt \
-  ml_ozon_logistic_dataDurations.json \
+  /app/data/test/ml_ozon_logistic_dataDurations.json \
   data/processed/order_distances.bin
 
 log '📦 Агрегация матриц расстояний для микрополигонов...'
@@ -55,10 +55,10 @@ bin/mp_dist_mat \
 
 log '🐍 Запуск Python решения (OR-Tools CVRP + TSP)...'
 python3 solution_ortools_alns.py \
-  --orders ml_ozon_logistic_dataSetOrders.json \
-  --couriers ml_ozon_logistic_dataSetCouriers.json \
-  --durations_json ml_ozon_logistic_dataDurations.json \
-  --durations_db durations.sqlite \
+  --orders /app/data/test/ml_ozon_logistic_dataSetOrders.json \
+  --couriers /app/data/test/ml_ozon_logistic_dataSetCouriers.json \
+  --durations_json /app/data/test/ml_ozon_logistic_dataDurations.json \
+  --durations_db /app/data/test/durations.sqlite \
   --order_distances data/processed/order_distances.bin \
   --mp_distances data/processed/mp_dist_avg.bin \
   --output python_solution.json
@@ -86,8 +86,8 @@ python3 bin/routes_to_competition.py \
   --couriers-map data/processed/courier_id_map.txt \
   --out optimized_solution.json
 
-log '📄 Копирование финального решения в solution.json...'
-cp optimized_solution.json solution.json
+log '📄 Копирование финального решения в /app/data/solution.json...'
+cp optimized_solution.json /app/data/solution.json
 
 log '✅ Пайплайн завершен!'
 
@@ -107,9 +107,9 @@ fi
 
 log ''
 log '📁 Созданные файлы:'
-log '   - python_solution.json (решение от Python OR-Tools + ALNS)'
+log '   - python_solution.json (решение от Python OR-Tools + TSP)'
 log '   - optimized_solution.json (решение после C++ ALNS оптимизации)'
-log '   - solution.json (финальное решение)'
+log '   - /app/data/solution.json (финальное решение)'
 log '   - optimized_routes.txt (оптимизированные маршруты в текстовом формате)'
 log ''
 log '📊 Статистика:'
