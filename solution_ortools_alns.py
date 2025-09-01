@@ -24,6 +24,7 @@ from ledovsky.data import Data, ram_mb
 from ledovsky.models import Pack, Route, Packs
 from ledovsky.insert import insertion
 from ledovsky.alns import apply_alns
+from src.distance_matrix import DistanceMatrix
 
 WAREHOUSE_ID = 0
 MAX_WORK_TIME = 13 * 3600
@@ -43,6 +44,120 @@ def connect_db(db_path):
     conn.execute("PRAGMA mmap_size=30000000000;")
     conn.execute("PRAGMA locking_mode=EXCLUSIVE;")
     return conn
+
+
+class OptimizedDistanceManager:
+    """Оптимизированный менеджер для работы с матрицами расстояний"""
+    
+    def __init__(self, order_distances_path: str, mp_distances_path: str = None, order_id_map_path: str = None):
+        """
+        Инициализация менеджера расстояний
+        
+        Args:
+            order_distances_path: путь к бинарной матрице расстояний между заказами
+            mp_distances_path: путь к бинарной матрице расстояний между микрополигонами
+            order_id_map_path: путь к файлу маппинга ID заказов
+        """
+        print("Loading distance matrices...")
+        self.order_matrix = DistanceMatrix(order_distances_path)
+        print(f"Order distance matrix loaded: {self.order_matrix.rows}x{self.order_matrix.cols}")
+        
+        if mp_distances_path and Path(mp_distances_path).exists():
+            self.mp_matrix = DistanceMatrix(mp_distances_path)
+            print(f"Micropolygon distance matrix loaded: {self.mp_matrix.rows}x{self.mp_matrix.cols}")
+        else:
+            self.mp_matrix = None
+            print("Micropolygon distance matrix not found, will use fallback")
+        
+        # Загружаем маппинг ID заказов
+        self.order_id_to_index = {}
+        if order_id_map_path and Path(order_id_map_path).exists():
+            with open(order_id_map_path, 'r') as f:
+                for index, line in enumerate(f):
+                    order_id = int(line.strip())
+                    self.order_id_to_index[order_id] = index
+            print(f"Loaded order ID mapping: {len(self.order_id_to_index)} orders")
+        else:
+            print("Order ID mapping not found, using direct mapping")
+        
+        # Кэш для часто используемых расстояний
+        self._distance_cache = {}
+    
+    @lru_cache(maxsize=10000)
+    def get_order_distance(self, from_idx: int, to_idx: int) -> int:
+        """Получить расстояние между заказами по индексам"""
+        return self.order_matrix.dist(from_idx, to_idx)
+    
+    def get_mp_distance(self, from_mp: int, to_mp: int) -> int:
+        """Получить расстояние между микрополигонами"""
+        if self.mp_matrix is not None:
+            return self.mp_matrix.dist(from_mp, to_mp)
+        else:
+            # Fallback: использовать максимальное расстояние
+            return 10000
+    
+    def build_cvrp_distance_matrix(self, mpids: List[int], mpid_to_id_from: Dict[int, int], 
+                                 mpid_to_id_to: Dict[int, int]) -> np.ndarray:
+        """
+        Построить матрицу расстояний для CVRP на основе микрополигонов
+        
+        Args:
+            mpids: список ID микрополигонов
+            mpid_to_id_from: маппинг mp_id -> id первого заказа
+            mpid_to_id_to: маппинг mp_id -> id последнего заказа
+            
+        Returns:
+            numpy array с матрицей расстояний
+        """
+        ids = [0] + mpids  # 0 = склад
+        n = len(ids)
+        dist_matrix = np.full((n, n), np.inf)
+        
+        print(f"Building CVRP distance matrix {n}x{n}...")
+        
+        for i in tqdm.tqdm(range(n), desc="Building distance matrix"):
+            for j in range(n):
+                if i == j:
+                    dist_matrix[i, j] = 0
+                else:
+                    if i == 0:  # от склада
+                        from_id = WAREHOUSE_ID
+                    else:
+                        from_id = mpid_to_id_to[ids[i]]
+                    
+                    if j == 0:  # к складу
+                        to_id = WAREHOUSE_ID
+                    else:
+                        to_id = mpid_to_id_from[ids[j]]
+                    
+                    # Используем предвычисленную матрицу с правильным маппингом
+                    if from_id == WAREHOUSE_ID:
+                        from_idx = 0
+                    else:
+                        from_idx = self.order_id_to_index.get(from_id, from_id)
+                    
+                    if to_id == WAREHOUSE_ID:
+                        to_idx = 0
+                    else:
+                        to_idx = self.order_id_to_index.get(to_id, to_id)
+                    
+                    dist_matrix[i, j] = self.get_order_distance(from_idx, to_idx)
+        
+        return dist_matrix
+    
+    def get_distance_between_orders(self, order1_id: int, order2_id: int) -> int:
+        """Получить расстояние между двумя заказами по их ID"""
+        if order1_id == WAREHOUSE_ID:
+            idx1 = 0
+        else:
+            idx1 = self.order_id_to_index.get(order1_id, order1_id)
+        
+        if order2_id == WAREHOUSE_ID:
+            idx2 = 0
+        else:
+            idx2 = self.order_id_to_index.get(order2_id, order2_id)
+        
+        return self.get_order_distance(idx1, idx2)
 
 
 def solve_cvrp_distance_plus_demand(
@@ -164,14 +279,19 @@ def solve_cvrp_distance_plus_demand(
 
 
 @lru_cache(maxsize=200000)
-def route_dist(route: tuple):
-    """Calculate route distance using cached function"""
+def route_dist(route: tuple, distance_manager=None):
+    """Calculate route distance using optimized distance manager or cached function"""
     dist = 0
     for i in range(len(route) - 1):
         if route[i] == route[i+1]:
             d = 0
         else:
-            d = cur.execute("SELECT d FROM dists WHERE f = ? AND t = ?", (route[i], route[i+1])).fetchone()[0]
+            if distance_manager is not None:
+                # Use optimized distance manager
+                d = distance_manager.get_distance_between_orders(route[i], route[i+1])
+            else:
+                # Fallback to SQLite
+                d = cur.execute("SELECT d FROM dists WHERE f = ? AND t = ?", (route[i], route[i+1])).fetchone()[0]
         dist += d
     return dist
 
@@ -189,7 +309,7 @@ def courier_total_time_for_route(courier, route_mpids, mpid_counts):
     return total
 
 
-def save_routes_to_json_optimized_single_assignment(route_dists, orders_data, couriers_file, accepted_couriers=None):
+def save_routes_to_json_optimized_single_assignment(route_dists, orders_data, couriers_file, accepted_couriers=None, distance_manager=None):
     """
     Assign couriers to routes considering individual ServiceTime.
     Each courier can get only one route.
@@ -234,17 +354,18 @@ def save_routes_to_json_optimized_single_assignment(route_dists, orders_data, co
         else:
             cid = None
             
-        if total_time + route_dist(tuple(route_ids)) >= 43200:
+        route_distance = route_dist(tuple(route_ids), distance_manager)
+        if total_time + route_distance >= 43200:
             print(cid)
-            print(total_time, route_dist(tuple(route_ids)))
-            print(total_time + route_dist(tuple(route_ids)))
+            print(total_time, route_distance)
+            print(total_time + route_distance)
             
-        route_dists_new.append((total_time + route_dist(tuple(route_ids)), route_ids, cid))
+        route_dists_new.append((total_time + route_distance, route_ids, cid))
 
     return sorted(route_dists_new)[::-1]
 
 
-def build_baseline_routes(filename='routes_first_step.json', timelimit=120, mpid_to_inter_dist=None, mpid_to_seq=None, orders_data=None):
+def build_baseline_routes(filename='routes_first_step.json', timelimit=20, mpid_to_inter_dist=None, mpid_to_seq=None, orders_data=None, distance_manager=None):
     """Build baseline routes using CVRP"""
     
     np.fill_diagonal(dist_matrix, 0)
@@ -350,11 +471,11 @@ def build_baseline_routes(filename='routes_first_step.json', timelimit=120, mpid
             accepted_routes.append(r)
             accepted_couriers.append(good_cids[i])
     
-    route_dists = [(route_dist(tuple(route)), route) for route in final_solutions[len(good_cids):]]
+    route_dists = [(route_dist(tuple(route), distance_manager), route) for route in final_solutions[len(good_cids):]]
     route_dists = [r for r in route_dists if r[1][1] != 0]
     route_dists = sorted(route_dists)[::-1]
     
-    route_dists_new = save_routes_to_json_optimized_single_assignment(route_dists, orders_data, couriers_file, accepted_couriers)
+    route_dists_new = save_routes_to_json_optimized_single_assignment(route_dists, orders_data, couriers_file, accepted_couriers, distance_manager)
     
     for tt, route, cid in route_dists_new:
         accepted_routes.append(route)
@@ -497,6 +618,10 @@ def main():
     parser.add_argument("--durations_json", required=True, help="Path to durations JSON file")
     parser.add_argument("--durations_db", required=True, help="Path to durations SQLite database")
     parser.add_argument("--output", required=True, help="Output solution file path")
+    parser.add_argument("--order_distances", default="data/processed/order_distances.bin", 
+                       help="Path to binary order distance matrix")
+    parser.add_argument("--mp_distances", default="data/processed/mp_dist_avg.bin", 
+                       help="Path to binary micropolygon distance matrix")
 
     args = parser.parse_args()
 
@@ -518,7 +643,14 @@ def main():
         'routes.json',
     )
     
-    # Connect to database
+    # Initialize optimized distance manager
+    distance_manager = OptimizedDistanceManager(
+        order_distances_path=args.order_distances,
+        mp_distances_path=args.mp_distances,
+        order_id_map_path="data/processed/order_id_map.txt"
+    )
+    
+    # Connect to database (fallback for compatibility)
     global conn, cur
     conn = connect_db(args.durations_db)
     cur = conn.cursor()
@@ -561,31 +693,19 @@ def main():
     
     print("Building distance matrix...")
     
-    # Build distance matrix for CVRP
+    # Build distance matrix for CVRP using optimized manager
     global mpids, dist_matrix
     mpids = list({o["MpId"] for o in data.orders.values() if o["MpId"] != 0})
-    ids = [0] + mpids
-    n = len(ids)
-    dist_matrix = np.full((n, n), np.inf)
     
-    for i in tqdm.tqdm(range(n), desc="Building distance matrix"):
-        for j in range(n):
-            if i == j:
-                dist_matrix[i, j] = 0
-            else:
-                d = cur.execute("SELECT d FROM dists WHERE f = ? AND t = ?", 
-                              (mpid_to_id_to[ids[i]], mpid_to_id_from[ids[j]])).fetchone()
-                if d is None:
-                    print(f'No distance between {mpid_to_id_to[ids[i]]} and {mpid_to_id_from[ids[j]]}')
-                else:
-                    dist_matrix[i, j] = d[0]
+    # Use optimized distance manager to build matrix
+    dist_matrix = distance_manager.build_cvrp_distance_matrix(mpids, mpid_to_id_from, mpid_to_id_to)
     
     print(f"Distance matrix shape: {dist_matrix.shape}")
     
     # Step 1: Build baseline routes
     print("Step 1: Building baseline routes...")
-    build_baseline_routes(filename='routes_first_step.json', timelimit=200, 
-                         mpid_to_inter_dist=mpid_to_inter_dist, mpid_to_seq=mpid_to_seq, orders_data=data.orders)
+    build_baseline_routes(filename='routes_first_step.json', timelimit=20, 
+                         mpid_to_inter_dist=mpid_to_inter_dist, mpid_to_seq=mpid_to_seq, orders_data=data.orders, distance_manager=distance_manager)
     
     # Load first step results
     with open('routes_first_step.json', "r", encoding="utf-8") as f:
@@ -600,8 +720,8 @@ def main():
     
     # Step 2: Optimize with reduced courier set
     print("Step 2: Optimizing with reduced courier set...")
-    build_baseline_routes(filename='routes_second_step.json', timelimit=400,
-                         mpid_to_inter_dist=mpid_to_inter_dist, mpid_to_seq=mpid_to_seq, orders_data=data.orders)
+    build_baseline_routes(filename='routes_second_step.json', timelimit=40,
+                         mpid_to_inter_dist=mpid_to_inter_dist, mpid_to_seq=mpid_to_seq, orders_data=data.orders, distance_manager=distance_manager)
     
     # Step 3: Optimize courier assignment
     print("Step 3: Optimizing courier assignment...")
@@ -730,7 +850,7 @@ def main():
             # Параметры поиска
             search_parameters = pywrapcp.DefaultRoutingSearchParameters()
             search_parameters.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
-            search_parameters.time_limit.seconds = 10
+            search_parameters.time_limit.seconds = 5
             search_parameters.log_search = False  # можно True для дебага
             search_parameters.use_full_propagation = False
 
