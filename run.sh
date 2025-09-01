@@ -53,7 +53,7 @@ bin/mp_dist_mat \
   data/processed/micropolygon_orders.txt \
   data/processed/mp_dist
 
-log '🐍 Запуск Python решения (OR-Tools + ALNS)...'
+log '🐍 Запуск Python решения (OR-Tools CVRP + TSP)...'
 python3 solution_ortools_alns.py \
   --orders ml_ozon_logistic_dataSetOrders.json \
   --couriers ml_ozon_logistic_dataSetCouriers.json \

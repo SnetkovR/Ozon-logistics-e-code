@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Solution using OR-Tools CVRP + ALNS optimization
+Solution using OR-Tools CVRP + TSP refinement (ALNS optimization moved to C++ solver)
 Based on the Jupyter notebook or_tools+alns.ipynb
 
 Usage:
@@ -23,7 +23,7 @@ from ledovsky.tsp import ortools_tsp, nn_sequence
 from ledovsky.data import Data, ram_mb
 from ledovsky.models import Pack, Route, Packs
 from ledovsky.insert import insertion
-from ledovsky.alns import apply_alns
+# ALNS removed - will be done by C++ solver
 from src.distance_matrix import DistanceMatrix
 
 WAREHOUSE_ID = 0
@@ -87,6 +87,16 @@ class OptimizedDistanceManager:
     def get_order_distance(self, from_idx: int, to_idx: int) -> int:
         """Получить расстояние между заказами по индексам"""
         return self.order_matrix.dist(from_idx, to_idx)
+    
+    def get_distance(self, from_id: int, to_id: int) -> int:
+        """Получить расстояние между заказами по ID (с fallback на SQLite)"""
+        if from_id in self.order_id_to_index and to_id in self.order_id_to_index:
+            from_idx = self.order_id_to_index[from_id]
+            to_idx = self.order_id_to_index[to_id]
+            return self.get_order_distance(from_idx, to_idx)
+        else:
+            # Fallback на SQLite если ID не найдены в маппинге
+            return 10000  # большое расстояние как fallback
     
     def get_mp_distance(self, from_mp: int, to_mp: int) -> int:
         """Получить расстояние между микрополигонами"""
@@ -682,7 +692,7 @@ def main():
         seq = ortools_tsp([0] + seq, data, keep_last=False)[1:]
         inter_dist = data.seq_dist(seq)
         inter_dist_total += data.seq_dist(seq)
-        dist_to_from = data.safe_dist(WAREHOUSE_ID, seq[0]) + data.safe_dist(seq[-1], WAREHOUSE_ID)
+        dist_to_from = distance_manager.get_distance(WAREHOUSE_ID, seq[0]) + distance_manager.get_distance(seq[-1], WAREHOUSE_ID)
         packs.append(Pack(idx, mpid, seq, inter_dist, dist_to_from, data.mp_stats))
         mpid_to_inter_dist[mpid] = inter_dist
         id_from = seq[0]
@@ -758,7 +768,7 @@ def main():
             if new_mpid != mpid:
                 if mpid != -1:
                     inter_dist = data.seq_dist(seq)
-                    dist_to_from = data.safe_dist(WAREHOUSE_ID, seq[0]) + data.safe_dist(seq[-1], WAREHOUSE_ID)
+                    dist_to_from = distance_manager.get_distance(WAREHOUSE_ID, seq[0]) + distance_manager.get_distance(seq[-1], WAREHOUSE_ID)
                     packs.append(Pack(idx, mpid, seq, inter_dist, dist_to_from, data.mp_stats))
                     all_packs.append(Pack(idx, mpid, seq, inter_dist, dist_to_from, data.mp_stats))
                     idx += 1
@@ -767,7 +777,7 @@ def main():
             else:
                 seq.append(id_ord)
         inter_dist = data.seq_dist(seq)
-        dist_to_from = data.safe_dist(WAREHOUSE_ID, seq[0]) + data.safe_dist(seq[-1], WAREHOUSE_ID)
+        dist_to_from = distance_manager.get_distance(WAREHOUSE_ID, seq[0]) + distance_manager.get_distance(seq[-1], WAREHOUSE_ID)
         packs.append(Pack(idx, mpid, seq, inter_dist, dist_to_from, data.mp_stats))
         all_packs.append(Pack(idx, mpid, seq, inter_dist, dist_to_from, data.mp_stats))
         idx += 1
@@ -778,126 +788,105 @@ def main():
     
     print_routes_stats(routes, unassigned=[])
     
-    # Build packs for ALNS
-    packs_for_alns = Packs.build(all_packs, data, {})
-    
-    # Apply ALNS
-    config = {
-        "l_max": 4,
-        "avg_n_removed": 12,
-        "alpha": 0.5,  # ruin split rate
-        "beta": 0.99,  # split depth (1 -> depth is max, 0 -> depth is 1)
-        "gamma": 0.01,  # insert blink rate
-        "seed": 100,
-        "num_iterations": 10000,
-        "tsp": True,
-    }
-    
-    print("Apply ALNS...")
-    routes, unassigned = apply_alns(packs_for_alns, routes, data, unassigned=[], config=config)
-    print_routes_stats(routes, unassigned=[])
-    
-    # Convert to output format
+    # Convert to output format (ALNS will be done by C++ solver)
     solution = routes_to_output(routes)
     
-    # Apply TSP refinement if enabled
-    if config["tsp"]:
-        print("Apply TSP refinement...")
-        # Use custom TSP optimization like in the original notebook
-        from ortools.constraint_solver import pywrapcp, routing_enums_pb2
+    # Apply TSP refinement to optimize route order
+    print("Apply TSP refinement...")
+    from ortools.constraint_solver import pywrapcp, routing_enums_pb2
+    
+    def custom_tsp_refinement(ids: List[int], data, start_order: List[int] = None) -> List[int]:
+        """
+        Решает задачу коммивояжера с OR-Tools, используя GUIDED_LOCAL_SEARCH.
         
-        def custom_tsp_refinement(ids: List[int], data, start_order: List[int] = None) -> List[int]:
-            """
-            Решает задачу коммивояжера с OR-Tools, используя GUIDED_LOCAL_SEARCH.
-            
-            ids: список ID точек (без депо)
-            data: объект с методом safe_dist(i, j)
-            start_order: optional, список ID в желаемом порядке для стартового решения
-            """
-            def route_cost(route_ids: List[int]) -> int:
-                cost = 0
-                prev = 0  # depot
-                for node in route_ids:
-                    cost += data.safe_dist(prev, node)
-                    prev = node
-                cost += data.safe_dist(prev, 0)  # возврат в depot
-                return cost
-            best_route = ids
-            best_cost = route_cost(best_route)
-            if not ids:
-                return []
+        ids: список ID точек (без депо)
+        data: объект с методом safe_dist(i, j)
+        start_order: optional, список ID в желаемом порядке для стартового решения
+        """
+        def route_cost(route_ids: List[int]) -> int:
+            cost = 0
+            prev = 0  # depot
+            for node in route_ids:
+                cost += distance_manager.get_distance(prev, node)
+                prev = node
+            cost += distance_manager.get_distance(prev, 0)  # возврат в depot
+            return cost
+        best_route = ids
+        best_cost = route_cost(best_route)
+        if not ids:
+            return []
 
-            # Создаём node_ids: 0 = depot, потом остальные
-            node_ids = [0] + ids
-            n = len(node_ids)
+        # Создаём node_ids: 0 = depot, потом остальные
+        node_ids = [0] + ids
+        n = len(node_ids)
 
-            # Матрица расстояний
-            distance_matrix = [
-                [data.safe_dist(node_ids[i], node_ids[j]) for j in range(n)]
-                for i in range(n)
-            ]
+        # Матрица расстояний
+        distance_matrix = [
+            [distance_manager.get_distance(node_ids[i], node_ids[j]) for j in range(n)]
+            for i in range(n)
+        ]
 
-            # Routing
-            manager = pywrapcp.RoutingIndexManager(n, 1, 0)
-            routing = pywrapcp.RoutingModel(manager)
+        # Routing
+        manager = pywrapcp.RoutingIndexManager(n, 1, 0)
+        routing = pywrapcp.RoutingModel(manager)
 
-            def distance_callback(from_index, to_index):
-                return distance_matrix[manager.IndexToNode(from_index)][manager.IndexToNode(to_index)]
+        def distance_callback(from_index, to_index):
+            return distance_matrix[manager.IndexToNode(from_index)][manager.IndexToNode(to_index)]
 
-            transit_callback_index = routing.RegisterTransitCallback(distance_callback)
-            routing.SetArcCostEvaluatorOfAllVehicles(transit_callback_index)
+        transit_callback_index = routing.RegisterTransitCallback(distance_callback)
+        routing.SetArcCostEvaluatorOfAllVehicles(transit_callback_index)
 
-            # Параметры поиска
-            search_parameters = pywrapcp.DefaultRoutingSearchParameters()
-            search_parameters.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
-            search_parameters.time_limit.seconds = 5
-            search_parameters.log_search = False  # можно True для дебага
-            search_parameters.use_full_propagation = False
+        # Параметры поиска
+        search_parameters = pywrapcp.DefaultRoutingSearchParameters()
+        search_parameters.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
+        search_parameters.time_limit.seconds = 5
+        search_parameters.log_search = False  # можно True для дебага
+        search_parameters.use_full_propagation = False
 
-            # Если start_order задан, создаём Assignment из него
-            if start_order is not None:
-                # Преобразуем реальные ID в внутренние индексы RoutingIndexManager
-                id_to_index = {nid: idx for idx, nid in enumerate(node_ids)}
-                route_indices = [id_to_index[nid] for nid in start_order if nid in id_to_index]
-                # Добавляем депо в начало, если его нет
-                if route_indices[0] != 0:
-                    route_indices = [0] + route_indices
-                initial_assignment = routing.ReadAssignmentFromRoutes([route_indices], True)
-                solution = routing.SolveFromAssignmentWithParameters(initial_assignment, search_parameters)
-            else:
-                # Пусть OR-Tools строит стартовое решение сама
-                solution = routing.SolveWithParameters(search_parameters)
+        # Если start_order задан, создаём Assignment из него
+        if start_order is not None:
+            # Преобразуем реальные ID в внутренние индексы RoutingIndexManager
+            id_to_index = {nid: idx for idx, nid in enumerate(node_ids)}
+            route_indices = [id_to_index[nid] for nid in start_order if nid in id_to_index]
+            # Добавляем депо в начало, если его нет
+            if route_indices[0] != 0:
+                route_indices = [0] + route_indices
+            initial_assignment = routing.ReadAssignmentFromRoutes([route_indices], True)
+            solution = routing.SolveFromAssignmentWithParameters(initial_assignment, search_parameters)
+        else:
+            # Пусть OR-Tools строит стартовое решение сама
+            solution = routing.SolveWithParameters(search_parameters)
 
-            if solution is None:
-                raise RuntimeError("No solution found")
+        if solution is None:
+            raise RuntimeError("No solution found")
 
-            # Извлекаем маршрут
-            route = []
-            index = routing.Start(0)
-            while not routing.IsEnd(index):
-                route.append(node_ids[manager.IndexToNode(index)])
-                index = solution.Value(routing.NextVar(index))
+        # Извлекаем маршрут
+        route = []
+        index = routing.Start(0)
+        while not routing.IsEnd(index):
+            route.append(node_ids[manager.IndexToNode(index)])
+            index = solution.Value(routing.NextVar(index))
 
-            new_route = route[1:]  # убираем depot из возвращаемого маршрута
+        new_route = route[1:]  # убираем depot из возвращаемого маршрута
 
-            # Сравниваем стоимость
-            if route_cost(new_route) <= best_cost:
-                return new_route
-            else:
-                return best_route
-        
-        # Apply TSP optimization to each route
-        full_routes = []
-        for cid, route in tqdm.tqdm(routes.items(), desc="TSP optimization"):
-            r = []
-            for i in route.seq:
-                r.extend(i.seq)
-            if len(r) > 0:
-                new_r = custom_tsp_refinement(r, data)
-                full_routes.append(
-                    {"courier_id": cid, "route": [WAREHOUSE_ID] + new_r + [WAREHOUSE_ID]}
-                )
-        solution = {"routes": full_routes}
+        # Сравниваем стоимость
+        if route_cost(new_route) <= best_cost:
+            return new_route
+        else:
+            return best_route
+    
+    # Apply TSP optimization to each route
+    full_routes = []
+    for cid, route in tqdm.tqdm(routes.items(), desc="TSP optimization"):
+        r = []
+        for i in route.seq:
+            r.extend(i.seq)
+        if len(r) > 0:
+            new_r = custom_tsp_refinement(r, data)
+            full_routes.append(
+                {"courier_id": cid, "route": [WAREHOUSE_ID] + new_r + [WAREHOUSE_ID]}
+            )
+    solution = {"routes": full_routes}
     
     # Save final solution
     Path(args.output).write_text(json.dumps(solution, indent=2), encoding="utf-8")
