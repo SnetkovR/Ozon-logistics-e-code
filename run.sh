@@ -11,14 +11,13 @@ log() { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 # Директория с исходными данными (можно переопределить через DATA_DIR)
 # Если переменная не задана, используем текущую директорию
 
-FINAL_SOLUTION_PATH=${FINAL_SOLUTION_PATH:-"/solution.json"}
 DATA_DIR=${DATA_DIR:-"/app/data/test"}
+FINAL_SOLUTION_PATH=${FINAL_SOLUTION_PATH}:-"/solution.json"
 
 # Пути к входным данным
 ORDERS_FILE="$DATA_DIR/ml_ozon_logistic_dataSetOrders.json"
 COURIERS_FILE="$DATA_DIR/ml_ozon_logistic_dataSetCouriers.json"
 DURATIONS_JSON_FILE="$DATA_DIR/ml_ozon_logistic_dataDurations.json"
-DURATIONS_DB_FILE="$DATA_DIR/durations.sqlite"
 
 # Проверяем наличие необходимых файлов
 if [ ! -f "$ORDERS_FILE" ]; then
@@ -33,10 +32,6 @@ if [ ! -f "$DURATIONS_JSON_FILE" ]; then
     echo "❌ Файл $DURATIONS_JSON_FILE не найден"
     exit 1
 fi
-if [ ! -f "$DURATIONS_DB_FILE" ]; then
-    echo "❌ Файл $DURATIONS_DB_FILE не найден"
-    exit 1
-fi
 
 # Директория для промежуточных файлов и бинарников
 OUT_DIR=${OUT_DIR:-data/processed}
@@ -47,8 +42,6 @@ make -s build
 
 log '📊 Предобработка ID и матрицы времени обслуживания...'
 python3 bin/preprocess_ids.py \
-  --orders "$ORDERS_FILE" \
-  --couriers "$COURIERS_FILE" \
   --out-dir "$OUT_DIR"
 
 log '🗺️ Генерация матрицы расстояний между заказами...'

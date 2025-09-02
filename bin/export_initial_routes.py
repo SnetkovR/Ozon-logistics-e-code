@@ -59,7 +59,11 @@ def export_initial_routes(solution_path: str,
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description='Export initial routes from solution file (.json or .py) to zero-based text file.')
+    p = argparse.ArgumentParser(description="""Export initial routes from solution file (.json or .py) to zero-based text file.
+
+Example:
+  python3 bin/export_initial_routes.py --solution python_solution.json --orders-map data/processed/order_id_map.txt --couriers-map data/processed/courier_id_map.txt --out data/processed/initial_routes.txt
+""")
     p.add_argument('--solution', default='solution.json')
     p.add_argument('--orders-map', default='data/processed/order_id_map.txt')
     p.add_argument('--couriers-map', default='data/processed/courier_id_map.txt')
