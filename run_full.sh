@@ -46,7 +46,7 @@ log 'Running VRP ALNS solver...'
 bin/solver \
   --order-dist "$OUT_DIR/order_distances.bin" \
   --service-time "$OUT_DIR/service_time_matrix.txt" \
-  --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
+  --mp-dist "$OUT_DIR/mp_dist_min.bin" \
   --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
   --initial-routes "$OUT_DIR/initial_routes.txt" \
   --out-routes "$OUT_DIR/optimized_routes.txt" | cat

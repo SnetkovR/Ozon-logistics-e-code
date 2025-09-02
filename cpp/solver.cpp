@@ -1,14 +1,12 @@
 #include "alns_core.hpp"
 #include "vrp_core.hpp"
+#include "mp_state.hpp"
+#include "mp_operators.hpp"
 #include <iostream>
 #include <cstdlib>
 #include <cstring>
 
 using namespace alns_min;
-
-struct MPState : VRPState {
-    // Expose objective from VRPState
-};
 
 static std::string get_env_or(const char* name, const char* fallback) {
     const char* v = std::getenv(name);
@@ -65,7 +63,7 @@ int main(int argc, char* argv[]) {
     // Env fallbacks
     set_from_env_if_empty(order_dist_path, "ORDER_DIST", "data/processed/order_distances.bin");
     set_from_env_if_empty(service_time_path, "SERVICE_TIME", "data/processed/service_time_matrix.txt");
-    set_from_env_if_empty(mp_dist_path, "MP_DIST", "data/processed/mp_dist_avg.bin");
+    set_from_env_if_empty(mp_dist_path, "MP_DIST", "data/processed/mp_dist_min.bin");
     set_from_env_if_empty(mp_orders_path, "MP_ORDERS", "data/processed/micropolygon_orders.txt");
     set_from_env_if_empty(initial_routes_path, "INITIAL_ROUTES", "data/processed/initial_routes.txt");
     set_from_env_if_empty(out_routes_path, "OUT_ROUTES", "data/processed/optimized_routes.txt");
@@ -107,6 +105,8 @@ int main(int argc, char* argv[]) {
     MPState init;
     init.dist = &order_dist;
     init.service = &service_mp;
+    init.mp_dist = &mp_dist;
+    init.mp_orders = &mp_orders;
     init.travel_time_limit = 43200;
     init.routes.assign(K, {});
     const int N_orders = static_cast<int>(order_dist.rows) - 1; // node 0 is warehouse
@@ -200,274 +200,28 @@ int main(int argc, char* argv[]) {
     for (const auto& r : init.routes) { if (!r.empty()) ++couriers_with_orders; }
     std::cout << "Couriers with >0 orders: " << couriers_with_orders << std::endl;
     std::cout << "Unassigned micropolygons: " << init.unassigned_mps.size() << std::endl;
-
-
-    // Operators
-    std::mt19937 rng(123);
-    auto destroy_remove_random_mp = [&](const MPState& s, std::mt19937& rng) {
-        MPState out = s;
-        // pick random micropolygon that exists in any route, remove all its orders from that courier
-        std::uniform_int_distribution<int> mpd(0, M - 1);
-        int mp = mpd(rng);
-        for (int k = 0; k < K; ++k) {
-            auto& r = out.routes[k];
-            if (r.empty()) continue;
-            bool removed_any = false;
-            for (int i = static_cast<int>(r.size()) - 1; i >= 0; --i) {
-                if (out.order_to_mp[r[i]] == mp) { r.erase(r.begin() + i); removed_any = true; }
-            }
-            if (removed_any) {
-                if (std::find(out.unassigned_mps.begin(), out.unassigned_mps.end(), mp) == out.unassigned_mps.end())
-                    out.unassigned_mps.push_back(mp);
-                break;
-            }
-        }
-        return out;
-    };
-
-    // Destroy: completely destroy a random courier route
-    auto destroy_clear_courier = [&](const MPState& s, std::mt19937& rng) {
-        MPState out = s;
-        // choose random courier with non-empty route
-        std::vector<int> non_empty;
-        for (int k = 0; k < K; ++k) if (!out.routes[k].empty()) non_empty.push_back(k);
-        if (non_empty.empty()) return out;
-        std::uniform_int_distribution<size_t> kd(0, non_empty.size() - 1);
-        int k = non_empty[kd(rng)];
-        // collect unique micropolygons on this route
-        std::vector<char> seen(M, 0);
-        for (int ord : out.routes[k]) {
-            int mp = out.order_to_mp[ord];
-            if (mp >= 0 && mp < M) seen[mp] = 1;
-        }
-        for (int mp = 0; mp < M; ++mp) if (seen[mp]) {
-            if (std::find(out.unassigned_mps.begin(), out.unassigned_mps.end(), mp) == out.unassigned_mps.end())
-                out.unassigned_mps.push_back(mp);
-        }
-        out.routes[k].clear();
-        return out;
-    };
-
-    // Destroy: remove polygon with worst time contribution
-    auto destroy_remove_worst_mp = [&](const MPState& s, std::mt19937& rng) {
-        MPState out = s;
-        long long best_gain = -1;
-        int best_k = -1;
-        int best_mp = -1;
-        std::vector<int> best_new_route;
-        for (int k = 0; k < K; ++k) {
-            const auto& r = out.routes[k];
-            if (r.empty()) continue;
-            // collect MPs present in this route
-            std::vector<char> seen(M, 0);
-            for (int ord : r) { int mp = out.order_to_mp[ord]; if (mp >= 0 && mp < M) seen[mp] = 1; }
-            long long route_cost = compute_route_cost(order_dist, service_mp, k, r, out.order_to_mp);
-            for (int mp = 0; mp < M; ++mp) if (seen[mp]) {
-                std::vector<int> r2;
-                r2.reserve(r.size());
-                for (int ord : r) if (out.order_to_mp[ord] != mp) r2.push_back(ord);
-                long long route_cost2 = compute_route_cost(order_dist, service_mp, k, r2, out.order_to_mp);
-                if (route_cost2 == (1LL<<62)) continue; // infeasible (shouldn't happen as removal only reduces)
-                long long gain = route_cost - route_cost2;
-                if (gain > best_gain) { best_gain = gain; best_k = k; best_mp = mp; best_new_route = std::move(r2); }
-            }
-        }
-        if (best_k >= 0 && best_mp >= 0) {
-            out.routes[best_k] = std::move(best_new_route);
-            if (std::find(out.unassigned_mps.begin(), out.unassigned_mps.end(), best_mp) == out.unassigned_mps.end())
-                out.unassigned_mps.push_back(best_mp);
-        }
-        return out;
-    };
-
-    auto repair_owner_greedy = [&](const MPState& s, std::mt19937& rng) {
-        MPState out = s;
-        std::shuffle(out.unassigned_mps.begin(), out.unassigned_mps.end(), rng);
-        for (int mp : out.unassigned_mps) {
-            const auto& orders = (mp < (int)mp_orders.size()) ? mp_orders[mp] : std::vector<int>{};
-            if (orders.empty()) continue;
-            int owner = (mp >= 0 && mp < (int)out.mp_owner.size()) ? out.mp_owner[mp] : -1;
-            if (owner < 0) {
-                // If polygon had no owner (shouldn't happen post-initialization), pick by minimal service time
-                long long best_cost = std::numeric_limits<long long>::max();
-                int chosen = 0;
-                for (int k = 0; k < K; ++k) {
-                    long long sum = (long long)service_mp.get(k, mp) * (long long)orders.size();
-                    if (sum < best_cost) { best_cost = sum; chosen = k; }
-                }
-                owner = chosen;
-                out.mp_owner[mp] = owner;
-            }
-
-            auto& r = out.routes[owner];
-            std::vector<int> positions;
-            std::vector<int> temp_r = r;
-            bool feasible = true;
-            for (int ord : orders) {
-                long long best_delta = std::numeric_limits<long long>::max();
-                int best_pos = -1;
-                for (int pos = 0; pos <= (int)temp_r.size(); ++pos) {
-                    long long delta = insert_delta_order(order_dist, temp_r, pos, ord) + service_mp.get(owner, mp);
-                    long long new_cost = compute_route_cost(order_dist, service_mp, owner, temp_r, out.order_to_mp) + delta;
-                    if (new_cost <= out.travel_time_limit && delta < best_delta) { best_delta = delta; best_pos = pos; }
-                }
-                if (best_pos < 0) { feasible = false; break; }
-                temp_r.insert(temp_r.begin() + best_pos, ord);
-                positions.push_back(best_pos);
-            }
-            if (feasible) {
-                for (size_t idx = 0; idx < orders.size(); ++idx) {
-                    int ord = orders[idx];
-                    int pos = positions[idx];
-                    r.insert(r.begin() + pos, ord);
-                }
-            }
-        }
-        out.unassigned_mps.clear();
-        return out;
-    };
-
-    // Helper: compute greedy insertion plan for all orders of mp into courier k
-    auto plan_insert_mp_into_courier = [&](const MPState& s, int mp, int k,
-                                           std::vector<int>& positions_out) -> std::pair<bool,long long> {
-        const auto& orders = (mp < (int)mp_orders.size()) ? mp_orders[mp] : std::vector<int>{};
-        positions_out.clear();
-        if (orders.empty()) return {false, 0};
-        std::vector<int> temp_r = s.routes[k];
-        long long total_delta = 0;
-        for (int ord : orders) {
-            long long best_delta = std::numeric_limits<long long>::max();
-            int best_pos = -1;
-            for (int pos = 0; pos <= (int)temp_r.size(); ++pos) {
-                long long delta = insert_delta_order(order_dist, temp_r, pos, ord) + service_mp.get(k, mp);
-                long long new_cost = compute_route_cost(order_dist, service_mp, k, temp_r, s.order_to_mp) + delta;
-                if (new_cost <= s.travel_time_limit && delta < best_delta) { best_delta = delta; best_pos = pos; }
-            }
-            if (best_pos < 0) return {false, 0};
-            total_delta += best_delta;
-            temp_r.insert(temp_r.begin() + best_pos, ord);
-            positions_out.push_back(best_pos);
-        }
-        return {true, total_delta};
-    };
-
-    // Repair: regret insertion (max difference between best and 2nd best)
-    auto repair_regret = [&](const MPState& s, std::mt19937& rng) {
-        MPState out = s;
-        if (out.unassigned_mps.empty()) return out;
-        int best_mp = -1;
-        int best_k = -1;
-        long long best_delta = 0;
-        long long best_regret = -1;
-        std::vector<int> best_positions;
-        for (int mp : out.unassigned_mps) {
-            // evaluate across couriers
-            long long first = std::numeric_limits<long long>::max();
-            long long second = std::numeric_limits<long long>::max();
-            int first_k = -1;
-            std::vector<int> first_positions;
-            for (int k = 0; k < K; ++k) {
-                std::vector<int> positions;
-                auto [feas, delta] = plan_insert_mp_into_courier(out, mp, k, positions);
-                if (!feas) continue;
-                if (delta < first) {
-                    second = first;
-                    first = delta;
-                    first_k = k;
-                    first_positions = positions;
-                } else if (delta < second) {
-                    second = delta;
-                }
-            }
-            if (first_k >= 0) {
-                long long regret = (second == std::numeric_limits<long long>::max()) ? 0 : (second - first);
-                if (regret > best_regret) {
-                    best_regret = regret;
-                    best_mp = mp;
-                    best_k = first_k;
-                    best_delta = first;
-                    best_positions = first_positions;
-                }
-            }
-        }
-        if (best_mp >= 0 && best_k >= 0) {
-            auto& r = out.routes[best_k];
-            const auto& orders = mp_orders[best_mp];
-            for (size_t i = 0; i < orders.size(); ++i) {
-                int pos = best_positions[i];
-                r.insert(r.begin() + pos, orders[i]);
-            }
-            out.mp_owner[best_mp] = best_k;
-            // remove from unassigned
-            out.unassigned_mps.erase(std::remove(out.unassigned_mps.begin(), out.unassigned_mps.end(), best_mp), out.unassigned_mps.end());
-        }
-        return out;
-    };
-
-    // Factory: Repair cluster insertion - insert K nearest micropolygons to a random seed
-    auto make_repair_cluster = [&](int cluster_size) {
-        return [&, cluster_size](const MPState& s, std::mt19937& rng) {
-            MPState out = s;
-            if (out.unassigned_mps.empty() || cluster_size <= 0) return out;
-            std::uniform_int_distribution<size_t> ud(0, out.unassigned_mps.size() - 1);
-            int seed = out.unassigned_mps[ud(rng)];
-            // build candidate list: seed + K-1 nearest by mp_dist (fallback: arbitrary order)
-            std::vector<int> cluster;
-            cluster.push_back(seed);
-            if (cluster_size > 1) {
-                std::vector<int> candidates;
-                candidates.reserve(out.unassigned_mps.size());
-                for (int mp : out.unassigned_mps) if (mp != seed) candidates.push_back(mp);
-                if (mp_dist.rows == M && mp_dist.cols == M) {
-                    std::sort(candidates.begin(), candidates.end(), [&](int a, int b) {
-                        return mp_dist.get(seed, a) < mp_dist.get(seed, b);
-                    });
-                }
-                for (int i = 0; i < cluster_size - 1 && i < (int)candidates.size(); ++i) cluster.push_back(candidates[i]);
-            }
-            // attempt to insert each mp independently into best courier
-            for (int mp : cluster) {
-                int best_k = -1; long long best_delta = std::numeric_limits<long long>::max(); std::vector<int> best_pos;
-                for (int k = 0; k < K; ++k) {
-                    std::vector<int> positions;
-                    auto [feas, delta] = plan_insert_mp_into_courier(out, mp, k, positions);
-                    if (feas && delta < best_delta) { best_delta = delta; best_k = k; best_pos = positions; }
-                }
-                if (best_k >= 0) {
-                    auto& r = out.routes[best_k];
-                    const auto& orders = mp_orders[mp];
-                    for (size_t i = 0; i < orders.size(); ++i) {
-                        r.insert(r.begin() + best_pos[i], orders[i]);
-                    }
-                    out.mp_owner[mp] = best_k;
-                    out.unassigned_mps.erase(std::remove(out.unassigned_mps.begin(), out.unassigned_mps.end(), mp), out.unassigned_mps.end());
-                }
-            }
-            return out;
-        };
-    };
-
+    // Operators (moved to mp_operators.hpp)
     ALNS<MPState> solver(321);
-    // Destroy operators
-    solver.add_destroy_operator(destroy_remove_random_mp);
-    // solver.add_destroy_operator(destroy_clear_courier);
-    solver.add_destroy_operator(destroy_remove_worst_mp);
-    // Repair operators
-    solver.add_repair_operator(repair_owner_greedy);
-    solver.add_repair_operator(repair_regret);
-    solver.add_repair_operator(make_repair_cluster(2));
-    solver.add_repair_operator(make_repair_cluster(3));
-    solver.add_repair_operator(make_repair_cluster(4));
+    solver.add_destroy_operator(destroy_remove_random_mp(M));
+    // solver.add_destroy_operator(destroy_remove_random_mps(2));
+    // solver.add_destroy_operator(destroy_clear_courier());
+    solver.add_destroy_operator(destroy_remove_worst_mp());
+    solver.add_destroy_operator(destroy_remove_random_related(/*N_current=*/1, /*M_other=*/2));
+    solver.add_repair_operator(repair_owner_greedy());
+    solver.add_repair_operator(repair_regret());
+    solver.add_repair_operator(repair_cluster_k(2));
+    solver.add_repair_operator(repair_cluster_k(3));
+    solver.add_repair_operator(repair_cluster_k(4));
 
     AlphaUCBConfig cfg;
-    cfg.num_destroy = 2;
+    cfg.num_destroy = 3;
     cfg.num_repair = 5;
-    cfg.destroy_names = {"remove_random_mp", "remove_worst_mp"};
+    cfg.destroy_names = {"remove_random_mp", "remove_worst_mp", "remove_random_related(1,2)"};
     cfg.repair_names = {"owner_greedy", "regret", "cluster_k2", "cluster_k3", "cluster_k4"};
-    cfg.alpha = 0.1;
+    cfg.alpha = 0.05;
     AlphaUCB<MPState> selector(cfg);
-    // HillClimbing<MPState> accept;
-    SimulatedAnnealing<MPState> accept(1000, 0.99, 1e-9);
+    HillClimbing<MPState> accept;
+    //SimulatedAnnealing<MPState> accept(1000, 0.99, 1e-9);
 
     auto res = solver.iterate(init, selector, accept, 5000, /*log_each_iteration=*/true);
     std::cout << "Initial obj: " << init.objective() << "\n";

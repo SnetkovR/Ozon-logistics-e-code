@@ -210,12 +210,15 @@ template <typename State>
 class ALNS {
 public:
     using Operator = OperatorFn<State>;
+    using IterationLogger = std::function<void(int /*it*/, const State& /*best*/, const State& /*curr*/)>;
 
     explicit ALNS(std::mt19937::result_type seed = std::random_device{}())
         : rng_(seed) {}
 
     void add_destroy_operator(const Operator& op) { destroy_ops_.push_back(op); }
     void add_repair_operator(const Operator& op) { repair_ops_.push_back(op); }
+
+    void set_iteration_logger(IterationLogger logger) { iteration_logger_ = std::move(logger); }
 
     struct Result { State best; int iterations{0}; };
 
@@ -253,11 +256,15 @@ public:
                 auto best_obj = best.objective();
                 auto curr_obj = curr.objective();
                 std::cout << "it=" << it << " curr=" << curr_obj << " best=" << best_obj;
+                std::string op_name;
                 if (auto* ucb = dynamic_cast<AlphaUCB<State>*>(&selector)) {
-                    std::cout << " op=" << ucb->pair_name(d_idx, r_idx) << "\n";
+                    op_name = ucb->pair_name(d_idx, r_idx);
                 } else {
-                    std::cout << " op=(" << d_idx << "," << r_idx << ")\n";
+                    op_name = std::string("(") + std::to_string(d_idx) + "," + std::to_string(r_idx) + ")";
                 }
+                std::cout << " op=" << op_name;
+                if (iteration_logger_) iteration_logger_(it, best, curr);
+                std::cout << "\n";
                 // Periodically dump UCB scores
                 if (it % 100 == 0) {
                     if (auto* ucb = dynamic_cast<AlphaUCB<State>*>(&selector)) {
@@ -305,6 +312,7 @@ private:
     std::mt19937 rng_;
     std::vector<Operator> destroy_ops_;
     std::vector<Operator> repair_ops_;
+    IterationLogger iteration_logger_{};
 };
 
 } // namespace alns_min
