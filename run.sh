@@ -60,10 +60,17 @@ bin/mp_dist_mat \
   "$OUT_DIR/mp_dist"
 
 log '🐍 Запуск Python решения OR-Tools CVRP'
-python3 bin/cvrp.py --output solution_cvrp.json
+python3 bin/cvrp.py \
+  --output solution_cvrp.json \
+  --orders "$ORDERS_FILE" \
+  --couriers "$COURIERS_FILE"
 
 log 'Запуск решения TSP'
-python3 bin/tsp_refine.py --input solution_cvrp.json --output solution_tsp.json
+python3 bin/tsp_refine.py \
+  --input solution_cvrp.json \
+  --output solution_tsp.json \
+  --orders "$ORDERS_FILE" \
+  --couriers "$COURIERS_FILE"
 
 log '📋 Экспорт начальных маршрутов для C++ решателя...'
 python3 bin/export_initial_routes.py \
