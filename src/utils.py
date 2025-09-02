@@ -1,26 +1,6 @@
-import json
-from pathlib import Path
-from typing import Callable, Dict, Sequence, List
-
+from typing import Callable, Dict, List, Sequence
 
 PENALTY = 3000
-
-def read_service_times(
-    couriers_json_path: str
-) -> Dict[int, Dict[int, int]]:
-    """
-    Read couriers JSON and return mapping mp_id -> {courier_id: service_time}
-    """
-    data = json.loads(Path(couriers_json_path).read_text(encoding="utf-8"))
-    couriers = data.get("Couriers", [])
-    service_dict: Dict[int, Dict[int, int]] = {}
-    for c in couriers:
-        cid = c.get("ID")
-        for s in c.get("ServiceTimeInMps", []):
-            mpid = s.get("MpID")
-            t = int(s.get("ServiceTime", 300))
-            service_dict.setdefault(mpid, {})[cid] = t
-    return service_dict
 
 
 def solution_to_routes(solution: Dict) -> Dict[int, Sequence[int]]:
