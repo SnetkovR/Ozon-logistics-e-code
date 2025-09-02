@@ -14,6 +14,7 @@ log() { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 DATA_DIR=${DATA_DIR:-"/app/data/test"}
 OUT_DIR=${OUT_DIR:-data/processed}
 FINAL_SOLUTION_PATH="/app/data/solution.json"
+export PYTHONPATH=.
 
 # Пути к входным данным
 ORDERS_FILE="$DATA_DIR/ml_ozon_logistic_dataSetOrders.json"
@@ -57,10 +58,10 @@ bin/mp_dist_mat \
   "$OUT_DIR/mp_dist"
 
 log '🐍 Запуск Python решения OR-Tools CVRP'
-PYTHONPATH=. python3 bin/cvrp.py --output solution_cvrp.json
+python3 bin/cvrp.py --output solution_cvrp.json
 
 log 'Запуск решения TSP'
-PYTHONPATH=. python3 bin/tsp_refine.py --output solution_cvrp.json
+python3 bin/tsp_refine.py --output solution_cvrp.json
 
 log '📋 Экспорт начальных маршрутов для C++ решателя...'
 python3 bin/export_initial_routes.py \
@@ -110,23 +111,4 @@ if [ $MINUTES -gt 0 ]; then
     log "   ${MINUTES} мин ${SECONDS} сек"
 else
     log "   ${SECONDS} сек"
-fi
-
-log ''
-log '📁 Созданные файлы:'
-log '   - python_solution.json \(решение от Python OR-Tools + TSP\)'
-log '   - optimized_solution.json \(решение после C++ ALNS оптимизации\)'
-log "   - $FINAL_SOLUTION_PATH \(финальное решение\)"
-log '   - optimized_routes.txt \(оптимизированные маршруты в текстовом формате\)'
-log ''
-log '📊 Статистика:'
-if [ -f "python_solution.json" ] && [ -f "$FINAL_SOLUTION_PATH" ]; then
-    python3 -c "
-import json,sys
-s1 = json.load(open('python_solution.json'))
-s2 = json.load(open(sys.argv[1]))
-print(f'Python решение: {len(s1.get("routes", []))} маршрутов')
-print(f'C++ оптимизация: {len(s2.get("routes", []))} маршрутов')
-print(f'Улучшение: {len(s1.get("routes", []))} - {len(s2.get("routes", []))} маршрутов')
-" "$FINAL_SOLUTION_PATH"
 fi
