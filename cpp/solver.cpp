@@ -218,12 +218,13 @@ int main(int argc, char* argv[]) {
     cfg.num_repair = 5;
     cfg.destroy_names = {"remove_random_mp", "remove_worst_mp", "remove_random_related(1,2)"};
     cfg.repair_names = {"owner_greedy", "regret", "cluster_k2", "cluster_k3", "cluster_k4"};
-    cfg.alpha = 0.05;
+    cfg.alpha = 0.1;
+
     AlphaUCB<MPState> selector(cfg);
     HillClimbing<MPState> accept;
     //SimulatedAnnealing<MPState> accept(1000, 0.99, 1e-9);
 
-    auto res = solver.iterate(init, selector, accept, 5000, /*log_each_iteration=*/true);
+    auto res = solver.iterate(init, selector, accept, 5000, /*log_every=*/100);
     std::cout << "Initial obj: " << init.objective() << "\n";
     std::cout << "Best obj:    " << res.best.objective() << "\n";
     // Save final best routes to text for post-processing

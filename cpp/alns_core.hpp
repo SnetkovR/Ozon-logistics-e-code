@@ -227,7 +227,7 @@ public:
                    Selector& selector,
                    AcceptanceCriterion<State>& accept,
                    int max_iterations,
-                   bool log_each_iteration = false) {
+                   int log_every = 0) {
         if (destroy_ops_.empty() || repair_ops_.empty())
             throw std::invalid_argument("Missing destroy or repair operators");
 
@@ -252,7 +252,7 @@ public:
                 curr = cand;
             }
 
-            if (log_each_iteration) {
+            if (log_every > 0 && (it % log_every == 0)) {
                 auto best_obj = best.objective();
                 auto curr_obj = curr.objective();
                 std::cout << "it=" << it << " curr=" << curr_obj << " best=" << best_obj;
@@ -266,7 +266,7 @@ public:
                 if (iteration_logger_) iteration_logger_(it, best, curr);
                 std::cout << "\n";
                 // Periodically dump UCB scores
-                if (it % 100 == 0) {
+                if (it % 1000 == 0) {
                     if (auto* ucb = dynamic_cast<AlphaUCB<State>*>(&selector)) {
                         auto vals = ucb->ucb_values();
                         const auto& avgs = ucb->avg_rewards();
