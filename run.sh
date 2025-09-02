@@ -61,20 +61,15 @@ log '🐍 Запуск Python решения OR-Tools CVRP'
 python3 bin/cvrp.py --output solution_cvrp.json
 
 log 'Запуск решения TSP'
-python3 bin/tsp_refine.py --output solution_cvrp.json
+python3 bin/tsp_refine.py --input solution_cvrp.json --output solution_tsp.json
 
 log '📋 Экспорт начальных маршрутов для C++ решателя...'
 python3 bin/export_initial_routes.py \
-  --solution python_solution.json \
+  --solution solution_tsp.json \
   --orders-map "$OUT_DIR/order_id_map.txt" \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
   --out "$OUT_DIR/initial_routes.txt"
 
-<<<<<<< HEAD
-log '⚡ Запуск C++ ALNS оптимизации \(3000 итераций\)...'
-=======
-log 'Запуск C++ ALNS оптимизации'
->>>>>>> 739a8a5 (fix: correct run.sh syntax and variable usage for output paths and logging)
 bin/solver \
   --order-dist "$OUT_DIR/order_distances.bin" \
   --service-time "$OUT_DIR/service_time_matrix.txt" \
