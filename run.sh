@@ -63,15 +63,11 @@ bin/mp_dist_mat \
   "$OUT_DIR/micropolygon_orders.txt" \
   "$OUT_DIR/mp_dist"
 
-log '🐍 Запуск Python решения (OR-Tools CVRP + TSP)...'
-python3 solution_ortools_alns.py \
-  --orders "$ORDERS_FILE" \
-  --couriers "$COURIERS_FILE" \
-  --durations_json "$DURATIONS_JSON_FILE" \
-  --durations_db "$DURATIONS_DB_FILE" \
-  --order_distances "$OUT_DIR/order_distances.bin" \
-  --mp_distances "$OUT_DIR/mp_dist_avg.bin" \
-  --output python_solution.json
+log '🐍 Запуск Python решения OR-Tools CVRP
+PYTHONPATH=. python3 bin/cvrp.py --output solution_cvrp.json
+
+log 'Запуск решения TSP'
+PYTHONPATH=. python3 bin/tsp_refine.py --output solution_cvrp.json
 
 log '📋 Экспорт начальных маршрутов для C++ решателя...'
 python3 bin/export_initial_routes.py \

@@ -1,7 +1,7 @@
 """
 TSP refinement script.
 Example usage:
-PYTHONPATH=. python bin/tsp_refine.py --order_distances data/processed/order_distances.bin --orders data/test/ml_ozon_logistic_dataSetOrders.json --order_id_map data/processed/order_id_map.txt --couriers data/test/ml_ozon_logistic_dataSetCouriers.json --input solution.json --output refined.json
+PYTHONPATH=. python bin/tsp_refine.py --input solution_cvrp.json --output solution_tsp.json
 """
 
 import argparse
