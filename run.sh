@@ -92,11 +92,11 @@ python3 bin/routes_to_competition.py \
   --routes optimized_routes.txt \
   --orders-map "$OUT_DIR/order_id_map.txt" \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
-  --out "OUT_DIR/optimized_solution.json"
+  --out "$OUT_DIR/optimized_solution.json"
 
 log '📤 Экспорт оптимизированных маршрутов в формат соревнования...'
 python3 bin/print_results.py \
-  --ipnut "OUT_DIR/optimized_solution.json"
+  --input "$OUT_DIR/optimized_solution.json"
 
 log "📄 Копирование финального решения в $FINAL_SOLUTION_PATH..."
 cp optimized_solution.json "$FINAL_SOLUTION_PATH"
