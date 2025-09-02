@@ -714,7 +714,7 @@ def main():
     
     # Step 1: Build baseline routes
     print("Step 1: Building baseline routes...")
-    build_baseline_routes(filename='routes_first_step.json', timelimit=60, 
+    build_baseline_routes(filename='routes_first_step.json', timelimit=200, 
                          mpid_to_inter_dist=mpid_to_inter_dist, mpid_to_seq=mpid_to_seq, orders_data=data.orders, distance_manager=distance_manager)
     
     # Load first step results
@@ -730,7 +730,7 @@ def main():
     
     # Step 2: Optimize with reduced courier set
     print("Step 2: Optimizing with reduced courier set...")
-    build_baseline_routes(filename='routes_second_step.json', timelimit=180,
+    build_baseline_routes(filename='routes_second_step.json', timelimit=400,
                          mpid_to_inter_dist=mpid_to_inter_dist, mpid_to_seq=mpid_to_seq, orders_data=data.orders, distance_manager=distance_manager)
     
     # Step 3: Optimize courier assignment
