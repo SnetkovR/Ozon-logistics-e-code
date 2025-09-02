@@ -1,6 +1,10 @@
 data/
 build/
+research/
 
 *.bin
 .DS_Store
+__pycache__
+.ipynb_checkpoints/
+
 .cache/

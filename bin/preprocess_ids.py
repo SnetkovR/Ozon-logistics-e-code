@@ -95,8 +95,16 @@ def write_service_time_matrix(couriers_path: str, courier_ids_sorted: List[int],
 
 def main() -> None:
     parser = argparse.ArgumentParser(description='Remap IDs to consecutive ranges and write newline-separated lists.')
-    parser.add_argument('--orders', default='data/raw/orders.json')
-    parser.add_argument('--couriers', default='data/raw/couriers.json')
+    parser.add_argument(
+        "--orders",
+        help="Path to orders JSON file",
+        default="data/test/ml_ozon_logistic_dataSetOrders.json",
+    )
+    parser.add_argument(
+        "--couriers",
+        help="Path to couriers JSON file",
+        default="data/test/ml_ozon_logistic_dataSetCouriers.json",
+    )
     parser.add_argument('--out-dir', default='data/processed')
     parser.add_argument('--orders-out', default=None)
     parser.add_argument('--couriers-out', default=None)
