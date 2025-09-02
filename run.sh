@@ -13,7 +13,7 @@ log() { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 
 DATA_DIR=${DATA_DIR:-"/app/data/test"}
 OUT_DIR=${OUT_DIR:-data/processed}
-FINAL_SOLUTION_PATH="/app/data/solution.json"
+FINAL_SOLUTION_PATH=${FINAL_SOLUTION_PATH:-"/app/data/solution.json"}
 export PYTHONPATH=.
 
 # Пути к входным данным
@@ -79,6 +79,7 @@ python3 bin/export_initial_routes.py \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
   --out "$OUT_DIR/initial_routes.txt"
 
+log 'Запуск ALNS на C++'
 bin/solver \
   --order-dist "$OUT_DIR/order_distances.bin" \
   --service-time "$OUT_DIR/service_time_matrix.txt" \
@@ -99,7 +100,7 @@ python3 bin/print_results.py \
   --input "$OUT_DIR/optimized_solution.json"
 
 log "📄 Копирование финального решения в $FINAL_SOLUTION_PATH..."
-cp optimized_solution.json "$FINAL_SOLUTION_PATH"
+cp "$OUT_DIR/optimized_solution.json" "$FINAL_SOLUTION_PATH"
 
 log '✅ Пайплайн завершен!'
 
