@@ -12,7 +12,8 @@ log() { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 # Если переменная не задана, используем текущую директорию
 
 DATA_DIR=${DATA_DIR:-"/app/data/test"}
-FINAL_SOLUTION_PATH=${FINAL_SOLUTION_PATH:-"/solution.json"}
+OUT_DIR=${OUT_DIR:-data/processed}
+FINAL_SOLUTION_PATH="/app/data/solution.json"
 
 # Пути к входным данным
 ORDERS_FILE="$DATA_DIR/ml_ozon_logistic_dataSetOrders.json"
@@ -34,7 +35,6 @@ if [ ! -f "$DURATIONS_JSON_FILE" ]; then
 fi
 
 # Директория для промежуточных файлов и бинарников
-OUT_DIR=${OUT_DIR:-data/processed}
 mkdir -p "$OUT_DIR" bin
 
 log '🔨 Сборка C++ бинарников...'
@@ -69,7 +69,11 @@ python3 bin/export_initial_routes.py \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
   --out "$OUT_DIR/initial_routes.txt"
 
+<<<<<<< HEAD
 log '⚡ Запуск C++ ALNS оптимизации \(3000 итераций\)...'
+=======
+log 'Запуск C++ ALNS оптимизации'
+>>>>>>> 739a8a5 (fix: correct run.sh syntax and variable usage for output paths and logging)
 bin/solver \
   --order-dist "$OUT_DIR/order_distances.bin" \
   --service-time "$OUT_DIR/service_time_matrix.txt" \
@@ -83,7 +87,11 @@ python3 bin/routes_to_competition.py \
   --routes optimized_routes.txt \
   --orders-map "$OUT_DIR/order_id_map.txt" \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
-  --out optimized_solution.json
+  --out "OUT_DIR/optimized_solution.json"
+
+log '📤 Экспорт оптимизированных маршрутов в формат соревнования...'
+python3 bin/print_results.py \
+  --ipnut "OUT_DIR/optimized_solution.json"
 
 log "📄 Копирование финального решения в $FINAL_SOLUTION_PATH..."
 cp optimized_solution.json "$FINAL_SOLUTION_PATH"
