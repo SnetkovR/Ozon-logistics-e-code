@@ -12,7 +12,7 @@ log() { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 # Если переменная не задана, используем текущую директорию
 
 DATA_DIR=${DATA_DIR:-"/app/data/test"}
-FINAL_SOLUTION_PATH=${FINAL_SOLUTION_PATH}:-"/solution.json"
+FINAL_SOLUTION_PATH=${FINAL_SOLUTION_PATH:-"/solution.json"}
 
 # Пути к входным данным
 ORDERS_FILE="$DATA_DIR/ml_ozon_logistic_dataSetOrders.json"
@@ -56,7 +56,7 @@ bin/mp_dist_mat \
   "$OUT_DIR/micropolygon_orders.txt" \
   "$OUT_DIR/mp_dist"
 
-log '🐍 Запуск Python решения OR-Tools CVRP
+log '🐍 Запуск Python решения OR-Tools CVRP'
 PYTHONPATH=. python3 bin/cvrp.py --output solution_cvrp.json
 
 log 'Запуск решения TSP'
@@ -69,7 +69,7 @@ python3 bin/export_initial_routes.py \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
   --out "$OUT_DIR/initial_routes.txt"
 
-log '⚡ Запуск C++ ALNS оптимизации (3000 итераций)...'
+log '⚡ Запуск C++ ALNS оптимизации \(3000 итераций\)...'
 bin/solver \
   --order-dist "$OUT_DIR/order_distances.bin" \
   --service-time "$OUT_DIR/service_time_matrix.txt" \
@@ -106,10 +106,10 @@ fi
 
 log ''
 log '📁 Созданные файлы:'
-log '   - python_solution.json (решение от Python OR-Tools + TSP)'
-log '   - optimized_solution.json (решение после C++ ALNS оптимизации)'
-log "   - $FINAL_SOLUTION_PATH (финальное решение)"
-log '   - optimized_routes.txt (оптимизированные маршруты в текстовом формате)'
+log '   - python_solution.json \(решение от Python OR-Tools + TSP\)'
+log '   - optimized_solution.json \(решение после C++ ALNS оптимизации\)'
+log "   - $FINAL_SOLUTION_PATH \(финальное решение\)"
+log '   - optimized_routes.txt \(оптимизированные маршруты в текстовом формате\)'
 log ''
 log '📊 Статистика:'
 if [ -f "python_solution.json" ] && [ -f "$FINAL_SOLUTION_PATH" ]; then
@@ -117,8 +117,8 @@ if [ -f "python_solution.json" ] && [ -f "$FINAL_SOLUTION_PATH" ]; then
 import json,sys
 s1 = json.load(open('python_solution.json'))
 s2 = json.load(open(sys.argv[1]))
-print(f'Python решение: {len(s1.get(\"routes\", []))} маршрутов')
-print(f'C++ оптимизация: {len(s2.get(\"routes\", []))} маршрутов')
-print(f'Улучшение: {len(s1.get(\"routes\", [])) - len(s2.get(\"routes\", []))} маршрутов')
+print(f'Python решение: {len(s1.get("routes", []))} маршрутов')
+print(f'C++ оптимизация: {len(s2.get("routes", []))} маршрутов')
+print(f'Улучшение: {len(s1.get("routes", []))} - {len(s2.get("routes", []))} маршрутов')
 " "$FINAL_SOLUTION_PATH"
 fi
