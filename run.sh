@@ -42,7 +42,9 @@ make -s build
 
 log '📊 Предобработка ID и матрицы времени обслуживания...'
 python3 bin/preprocess_ids.py \
-  --out-dir "$OUT_DIR"
+  --out-dir "$OUT_DIR" \
+  --orders "$ORDERS_FILE" \
+  --couriers "$COURIERS_FILE"
 
 log '🗺️ Генерация матрицы расстояний между заказами...'
 bin/distance_mat \
