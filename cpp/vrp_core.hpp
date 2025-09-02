@@ -54,6 +54,8 @@ struct VRPState {
     // Order-level routing. Distance matrix is order_dist with node 0 = warehouse, nodes 1..N = orders (zero-based id + 1)
     const Int32Matrix* dist{nullptr};
     const Int32Matrix* service{nullptr}; // rows=couriers, cols=micropolygons; values per-order service seconds
+    const Int32Matrix* mp_dist{nullptr}; // optional: micropolygon distance matrix (M x M)
+    const std::vector<std::vector<int> >* mp_orders{nullptr}; // optional: mapping mp -> list of orders
     std::vector<int> order_to_mp; // size N_orders; maps order index -> micropolygon index
     std::vector<int> mp_owner; // size N_micropolygons; owner courier index or -1 if unassigned
     int travel_time_limit{43200};
