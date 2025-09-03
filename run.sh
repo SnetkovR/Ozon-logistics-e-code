@@ -101,7 +101,9 @@ python3 bin/routes_to_competition.py \
 
 log '📤 Экспорт оптимизированных маршрутов в формат соревнования...'
 python3 bin/print_results.py \
-  --input "$OUT_DIR/optimized_solution.json"
+  --input "$OUT_DIR/optimized_solution.json" \
+  --orders "$ORDERS_FILE" \
+  --couriers "$COURIERS_FILE"
 
 log "📄 Копирование финального решения в $FINAL_SOLUTION_PATH..."
 cp "$OUT_DIR/optimized_solution.json" "$FINAL_SOLUTION_PATH"
