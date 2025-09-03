@@ -108,7 +108,7 @@ python3 bin/export_initial_routes.py \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
   --out "$OUT_DIR/initial_routes.txt"
 
-log '🚀 Запуск ALNS на C++ в 4 параллельных процессах с разными seed\'ами...'
+log '🚀 Запуск ALNS на C++ в 4 параллельных процессах с разными seed-ами...'
 # Создаем директорию для параллельных решений
 mkdir -p "$OUT_DIR/parallel_solutions"
   
