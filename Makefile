@@ -1,5 +1,5 @@
 CXX := g++
-CXXFLAGS := -std=c++17 -O3 -march=native -mtune=native -DNDEBUG -Wall -Wextra
+CXXFLAGS := -std=c++17 -O2 -march=native -mtune=native -DNDEBUG -Wall -Wextra
 LDFLAGS := -pthread
 
 BIN_DIR := bin

@@ -39,6 +39,7 @@ int main(int argc, char *argv[])
     std::string mp_orders_path;
     std::string initial_routes_path;
     std::string out_routes_path;
+    unsigned int seed = 321; // default seed
 
     // CLI parse: --key value or --key=value
     auto parse_kv = [&](const char *arg, const char *key, std::string &target)
@@ -99,6 +100,11 @@ int main(int argc, char *argv[])
         if (std::strcmp(a, "--out-routes") == 0 && i + 1 < argc)
         {
             set_arg(out_routes_path, argv[++i]);
+            continue;
+        }
+        if (std::strcmp(a, "--seed") == 0 && i + 1 < argc)
+        {
+            seed = std::stoul(argv[++i]);
             continue;
         }
     }
@@ -300,7 +306,7 @@ int main(int argc, char *argv[])
     std::cout << "Unassigned micropolygons: " << init.unassigned_mps.size() << std::endl;
 
     // Operators
-    std::mt19937 rng(123);
+    // std::mt19937 rng(123);
     auto destroy_remove_random_mp = [&](const MPState &s, std::mt19937 &rng)
     {
         MPState out = s;
@@ -782,7 +788,7 @@ int main(int argc, char *argv[])
         };
     };
 
-    ALNS<MPState> solver(321);
+    ALNS<MPState> solver(seed);
     // Destroy operators
     solver.add_destroy_operator(destroy_remove_random_mp);
     // solver.add_destroy_operator(destroy_clear_courier);

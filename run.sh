@@ -76,6 +76,31 @@ log 'Промежуточный результат CVRP+TSP'
 python3 bin/print_results.py \
   --input solution_tsp.json
 
+log '🔄 Перераспределение самого короткого маршрута...'
+python3 bin/redistribute_shortest_route.py \
+  --input solution_tsp.json \
+  --output solution_tsp_redistributed.json \
+  --orders "$ORDERS_FILE" \
+  --couriers "$COURIERS_FILE" \
+  --order-distances "$OUT_DIR/order_distances.bin" \
+  --order-id-map "$OUT_DIR/order_id_map.txt"
+
+log 'Промежуточный результат после перераспределения'
+python3 bin/print_results.py \
+  --input solution_tsp_redistributed.json
+
+log '⚖️ Балансировка нагрузки после перераспределения...'
+python3 bin/load_balancer_improved.py \
+  --solution solution_tsp_redistributed.json \
+  --orders "$ORDERS_FILE" \
+  --couriers "$COURIERS_FILE" \
+  --durations_db "$DATA_DIR/durations.sqlite" \
+  --output solution_tsp_balanced.json
+
+log 'Промежуточный результат после балансировки'
+python3 bin/print_results.py \
+  --input solution_tsp_balanced.json
+
 log '📋 Экспорт начальных маршрутов для C++ решателя...'
 python3 bin/export_initial_routes.py \
   --solution solution_tsp.json \
@@ -83,28 +108,85 @@ python3 bin/export_initial_routes.py \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
   --out "$OUT_DIR/initial_routes.txt"
 
-log 'Запуск ALNS на C++'
-bin/solver \
-  --order-dist "$OUT_DIR/order_distances.bin" \
-  --service-time "$OUT_DIR/service_time_matrix.txt" \
-  --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
-  --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
-  --initial-routes "$OUT_DIR/initial_routes.txt" \
-  --out-routes optimized_routes.txt
+log '🚀 Запуск ALNS на C++ в 4 параллельных процессах с разными seed-ами...'
+# Создаем директорию для параллельных решений
+mkdir -p "$OUT_DIR/parallel_solutions"
+  
+# Запускаем 4 параллельных процесса solver с разными seed'ами
+log '  Instance 1: seed=12345'
+log '  Instance 2: seed=23456'
+log '  Instance 3: seed=34567'
+log '  Instance 4: seed=45678'
+(
+  bin/solver \
+    --order-dist "$OUT_DIR/order_distances.bin" \
+    --service-time "$OUT_DIR/service_time_matrix.txt" \
+    --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
+    --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
+    --initial-routes "$OUT_DIR/initial_routes.txt" \
+    --out-routes "$OUT_DIR/parallel_solutions/routes_1.txt" \
+    --seed 12345 &
+  
+  bin/solver \
+    --order-dist "$OUT_DIR/order_distances.bin" \
+    --service-time "$OUT_DIR/service_time_matrix.txt" \
+    --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
+    --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
+    --initial-routes "$OUT_DIR/initial_routes.txt" \
+    --out-routes "$OUT_DIR/parallel_solutions/routes_2.txt" \
+    --seed 23456 &
+  
+  bin/solver \
+    --order-dist "$OUT_DIR/order_distances.bin" \
+    --service-time "$OUT_DIR/service_time_matrix.txt" \
+    --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
+    --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
+    --initial-routes "$OUT_DIR/initial_routes.txt" \
+    --out-routes "$OUT_DIR/parallel_solutions/routes_3.txt" \
+    --seed 34567 &
+  
+  bin/solver \
+    --order-dist "$OUT_DIR/order_distances.bin" \
+    --service-time "$OUT_DIR/service_time_matrix.txt" \
+    --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
+    --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
+    --initial-routes "$OUT_DIR/initial_routes.txt" \
+    --out-routes "$OUT_DIR/parallel_solutions/routes_4.txt" \
+    --seed 45678 &
+  
+  wait
+)
+
+log '✅ Все 4 параллельных процесса завершены'
 
 log '📤 Экспорт оптимизированных маршрутов в формат соревнования...'
+for run_number in 1 2 3 4
+do
 python3 bin/routes_to_competition.py \
-  --routes optimized_routes.txt \
+  --routes "$OUT_DIR/parallel_solutions/routes_$run_number.txt" \
   --orders-map "$OUT_DIR/order_id_map.txt" \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
-  --out "$OUT_DIR/optimized_solution.json"
+  --out "$OUT_DIR/parallel_solutions/optimized_solution_$run_number.json"
+done
 
-log '📤 Экспорт оптимизированных маршрутов в формат соревнования...'
+for run_number in 1 2 3 4
+do
 python3 bin/print_results.py \
-  --input "$OUT_DIR/optimized_solution.json"
+  --input "$OUT_DIR/parallel_solutions/optimized_solution_$run_number.json" \
+  --orders "$ORDERS_FILE" \
+  --couriers "$COURIERS_FILE"
+done
 
-log "📄 Копирование финального решения в $FINAL_SOLUTION_PATH..."
-cp "$OUT_DIR/optimized_solution.json" "$FINAL_SOLUTION_PATH"
+# Выбираем лучшее решение (с наименьшим total time)
+log '🔍 Выбор лучшего решения из 4 вариантов по total time...'
+python3 bin/parallel_solution_manager.py \
+  --parallel-dir "$OUT_DIR/parallel_solutions" \
+  --final-solution "$FINAL_SOLUTION_PATH" \
+  --orders "$ORDERS_FILE" \
+  --couriers "$COURIERS_FILE"
+
+
+log "📄 Финальное решение уже скопировано в $FINAL_SOLUTION_PATH через parallel_solution_manager.py"
 
 log '✅ Пайплайн завершен!'
 

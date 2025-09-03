@@ -7,10 +7,10 @@ def read_id_list(path: str):
         return [int(line.strip()) for line in f if line.strip()]
 
 
-def export_competition(optimized_routes_path: str,
-                       order_id_map_path: str,
-                       courier_id_map_path: str,
-                       out_json_path: str) -> None:
+def convert_routes_to_competition_format(optimized_routes_path: str,
+                                       order_id_map_path: str,
+                                       courier_id_map_path: str) -> dict:
+    """Convert routes text file to competition JSON format and return the data."""
     order_ids = read_id_list(order_id_map_path)
     courier_ids = read_id_list(courier_id_map_path)
 
@@ -29,8 +29,17 @@ def export_competition(optimized_routes_path: str,
             route_ids = [0] + [order_ids[i] for i in order_indices if 0 <= i < len(order_ids)] + [0]
             routes.append({'courier_id': courier_id, 'route': route_ids})
 
+    return {'routes': routes}
+
+
+def export_competition(optimized_routes_path: str,
+                       order_id_map_path: str,
+                       courier_id_map_path: str,
+                       out_json_path: str) -> None:
+    """Convert routes text file to competition JSON format and save to file."""
+    solution_data = convert_routes_to_competition_format(optimized_routes_path, order_id_map_path, courier_id_map_path)
     with open(out_json_path, 'w') as f:
-        json.dump({'routes': routes}, f, ensure_ascii=False)
+        json.dump(solution_data, f, ensure_ascii=False)
 
 
 def main():
