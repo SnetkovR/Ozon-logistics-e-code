@@ -72,6 +72,10 @@ python3 bin/tsp_refine.py \
   --orders "$ORDERS_FILE" \
   --couriers "$COURIERS_FILE"
 
+log 'Промежуточный результат CVRP+TSP'
+python3 bin/print_results.py \
+  --input solution_tsp.json
+
 log '📋 Экспорт начальных маршрутов для C++ решателя...'
 python3 bin/export_initial_routes.py \
   --solution solution_tsp.json \
