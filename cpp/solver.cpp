@@ -112,7 +112,7 @@ int main(int argc, char *argv[])
     // Env fallbacks
     set_from_env_if_empty(order_dist_path, "ORDER_DIST", "data/processed/order_distances.bin");
     set_from_env_if_empty(service_time_path, "SERVICE_TIME", "data/processed/service_time_matrix.txt");
-    set_from_env_if_empty(mp_dist_path, "MP_DIST", "data/processed/mp_dist_avg.bin");
+    set_from_env_if_empty(mp_dist_path, "MP_DIST", "data/processed/mp_dist_min.bin");
     set_from_env_if_empty(mp_orders_path, "MP_ORDERS", "data/processed/micropolygon_orders.txt");
     set_from_env_if_empty(initial_routes_path, "INITIAL_ROUTES", "data/processed/initial_routes.txt");
     set_from_env_if_empty(out_routes_path, "OUT_ROUTES", "data/processed/optimized_routes.txt");
@@ -807,7 +807,7 @@ int main(int argc, char *argv[])
     solver.add_repair_operator(make_repair_cluster(6));
 
     AlphaUCBConfig cfg;
-    cfg.num_destroy = 6;
+    cfg.num_destroy = 5;
     cfg.num_repair = 7;
     cfg.destroy_names = {"remove_random_mp", "remove_worst_mp", "remove_random_related(1,2)"};
     cfg.repair_names = {"owner_greedy", "regret", "cluster_k2", "cluster_k3", "cluster_k4"};
