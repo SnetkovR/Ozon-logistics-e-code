@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Полный пайплайн: препроцессинг -> Python решение -> TSP -> перераспределение короткого маршрута -> балансировка нагрузки -> C++ ALNS -> финальный solution.json
+# Полный пайплайн: препроцессинг -> Python решение -> C++ оптимизация -> финальный solution.json
 
 # Засекаем время начала
 START_TIME=$(date +%s)
@@ -103,7 +103,7 @@ python3 bin/print_results.py \
 
 log '📋 Экспорт начальных маршрутов для C++ решателя...'
 python3 bin/export_initial_routes.py \
-  --solution solution_tsp_balanced.json \
+  --solution solution_tsp.json \
   --orders-map "$OUT_DIR/order_id_map.txt" \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
   --out "$OUT_DIR/initial_routes.txt"
@@ -186,8 +186,7 @@ python3 bin/parallel_solution_manager.py \
   --couriers "$COURIERS_FILE"
 
 
-log "📄 Копирование финального решения в $FINAL_SOLUTION_PATH..."
-cp "$OUT_DIR/optimized_solution.json" "$FINAL_SOLUTION_PATH"
+log "📄 Финальное решение уже скопировано в $FINAL_SOLUTION_PATH через parallel_solution_manager.py"
 
 log '✅ Пайплайн завершен!'
 
