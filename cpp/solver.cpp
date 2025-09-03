@@ -800,7 +800,7 @@ int main(int argc, char *argv[])
     solver.add_repair_operator(make_repair_cluster(6));
 
     AlphaUCBConfig cfg;
-    cfg.num_destroy = 5;
+    cfg.num_destroy = 6;
     cfg.num_repair = 7;
     cfg.destroy_names = {"remove_random_mp", "remove_worst_mp", "remove_random_related(1,2)"};
     cfg.repair_names = {"owner_greedy", "regret", "cluster_k2", "cluster_k3", "cluster_k4"};

@@ -77,7 +77,7 @@ python3 bin/print_results.py \
   --input solution_tsp.json
 
 log '🔄 Перераспределение самого короткого маршрута...'
-source venv/bin/activate && python redistribute_shortest_route.py \
+python3 bin/redistribute_shortest_route.py \
   --input solution_tsp.json \
   --output solution_tsp_redistributed.json \
   --orders "$ORDERS_FILE" \
@@ -90,7 +90,7 @@ python3 bin/print_results.py \
   --input solution_tsp_redistributed.json
 
 log '⚖️ Балансировка нагрузки после перераспределения...'
-source venv/bin/activate && python load_balancer_improved.py \
+python3 bin/load_balancer_improved.py \
   --solution solution_tsp_redistributed.json \
   --orders "$ORDERS_FILE" \
   --couriers "$COURIERS_FILE" \
@@ -109,26 +109,35 @@ python3 bin/export_initial_routes.py \
   --out "$OUT_DIR/initial_routes.txt"
 
 log 'Запуск ALNS на C++'
+for run_number in 1 2 3 4
+do
 bin/solver \
   --order-dist "$OUT_DIR/order_distances.bin" \
   --service-time "$OUT_DIR/service_time_matrix.txt" \
   --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
   --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
   --initial-routes "$OUT_DIR/initial_routes.txt" \
-  --out-routes optimized_routes.txt
+  --out-routes optimized_routes_$(run_number).txt
+done
 
 log '📤 Экспорт оптимизированных маршрутов в формат соревнования...'
+for run_number in 1 2 3 4
+do
 python3 bin/routes_to_competition.py \
-  --routes optimized_routes.txt \
+  --routes optimized_routes_{$run_number}.txt \
   --orders-map "$OUT_DIR/order_id_map.txt" \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
-  --out "$OUT_DIR/optimized_solution.json"
+  --out "$OUT_DIR/optimized_solution_$(run_number).json"
+done
 
 log '📤 Экспорт оптимизированных маршрутов в формат соревнования...'
+for run_number in 1 2 3 4
+do
 python3 bin/print_results.py \
-  --input "$OUT_DIR/optimized_solution.json" \
+  --input "$OUT_DIR/optimized_solution_$(run_number).json" \
   --orders "$ORDERS_FILE" \
   --couriers "$COURIERS_FILE"
+done
 
 log "📄 Копирование финального решения в $FINAL_SOLUTION_PATH..."
 cp "$OUT_DIR/optimized_solution.json" "$FINAL_SOLUTION_PATH"
