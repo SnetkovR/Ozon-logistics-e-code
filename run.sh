@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Полный пайплайн: препроцессинг -> Python решение -> TSP -> перераспределение короткого маршрута -> балансировка нагрузки -> C++ ALNS -> финальный solution.json
+# Полный пайплайн: препроцессинг -> Python решение -> C++ оптимизация -> финальный solution.json
 
 # Засекаем время начала
 START_TIME=$(date +%s)
@@ -76,34 +76,9 @@ log 'Промежуточный результат CVRP+TSP'
 python3 bin/print_results.py \
   --input solution_tsp.json
 
-log '🔄 Перераспределение самого короткого маршрута...'
-source venv/bin/activate && python redistribute_shortest_route.py \
-  --input solution_tsp.json \
-  --output solution_tsp_redistributed.json \
-  --orders "$ORDERS_FILE" \
-  --couriers "$COURIERS_FILE" \
-  --order-distances "$OUT_DIR/order_distances.bin" \
-  --order-id-map "$OUT_DIR/order_id_map.txt"
-
-log 'Промежуточный результат после перераспределения'
-python3 bin/print_results.py \
-  --input solution_tsp_redistributed.json
-
-log '⚖️ Балансировка нагрузки после перераспределения...'
-source venv/bin/activate && python load_balancer_improved.py \
-  --solution solution_tsp_redistributed.json \
-  --orders "$ORDERS_FILE" \
-  --couriers "$COURIERS_FILE" \
-  --durations_db "$DATA_DIR/durations.sqlite" \
-  --output solution_tsp_balanced.json
-
-log 'Промежуточный результат после балансировки'
-python3 bin/print_results.py \
-  --input solution_tsp_balanced.json
-
 log '📋 Экспорт начальных маршрутов для C++ решателя...'
 python3 bin/export_initial_routes.py \
-  --solution solution_tsp_balanced.json \
+  --solution solution_tsp.json \
   --orders-map "$OUT_DIR/order_id_map.txt" \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
   --out "$OUT_DIR/initial_routes.txt"
