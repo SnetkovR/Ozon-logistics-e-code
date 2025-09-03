@@ -212,7 +212,7 @@ public:
     using Operator = OperatorFn<State>;
     using IterationLogger = std::function<void(int /*it*/, const State& /*best*/, const State& /*curr*/)>;
 
-    explicit ALNS(std::mt19937::result_type seed = std::random_device{}())
+    explicit ALNS(std::mt19937::result_type seed = 123)  // Фиксированный seed для воспроизводимости
         : rng_(seed) {}
 
     void add_destroy_operator(const Operator& op) { destroy_ops_.push_back(op); }
