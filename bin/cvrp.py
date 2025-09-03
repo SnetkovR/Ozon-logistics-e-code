@@ -75,7 +75,7 @@ def main():
     routes = build_baseline_routes(
         dist_matrix,
         filename="routes_first_step.json",
-        timelimit=150,
+        timelimit=200,
         data=data,
         mpid_to_inter_dist=mpid_to_inter_dist,
         mpid_to_seq=mpid_to_seq,
@@ -88,7 +88,7 @@ def main():
     routes = build_baseline_routes(
         dist_matrix,
         filename="routes_second_step.json",
-        timelimit=300,
+        timelimit=400,
         data=data,
         mpid_to_inter_dist=mpid_to_inter_dist,
         mpid_to_seq=mpid_to_seq,
