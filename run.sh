@@ -77,7 +77,7 @@ python3 bin/print_results.py \
   --input solution_tsp.json
 
 log '🔄 Перераспределение самого короткого маршрута...'
-source venv/bin/activate && python redistribute_shortest_route.py \
+python3 redistribute_shortest_route.py \
   --input solution_tsp.json \
   --output solution_tsp_redistributed.json \
   --orders "$ORDERS_FILE" \
@@ -90,7 +90,7 @@ python3 bin/print_results.py \
   --input solution_tsp_redistributed.json
 
 log '⚖️ Балансировка нагрузки после перераспределения...'
-source venv/bin/activate && python load_balancer_improved.py \
+python3 load_balancer_improved.py \
   --solution solution_tsp_redistributed.json \
   --orders "$ORDERS_FILE" \
   --couriers "$COURIERS_FILE" \
