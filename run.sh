@@ -103,7 +103,7 @@ python3 bin/print_results.py \
 
 log '📋 Экспорт начальных маршрутов для C++ решателя...'
 python3 bin/export_initial_routes.py \
-  --solution solution_tsp.json \
+  --solution solution_tsp_balanced.json \
   --orders-map "$OUT_DIR/order_id_map.txt" \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
   --out "$OUT_DIR/initial_routes.txt"
