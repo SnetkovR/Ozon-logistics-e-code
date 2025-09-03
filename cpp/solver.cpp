@@ -812,7 +812,7 @@ int main(int argc, char *argv[])
     auto res = solver.iterate(init, selector, accept, 20000, /*log_each_iteration=*/true);
     std::cout << "Initial obj: " << init.objective() << "\n";
     std::cout << "Best obj:    " << res.best.objective() << "\n";
-    res.best.print_load_balance_stats();
+    // res.best.print_load_balance_stats();
     // Save final best routes to text for post-processing
     save_routes_txt(out_routes_path.c_str(), res.best.routes);
 
