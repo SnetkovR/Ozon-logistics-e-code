@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <cstring>
 
+
+
 using namespace alns_min;
 
 struct MPState : VRPState {
@@ -372,6 +374,41 @@ int main(int argc, char* argv[]) {
         };
     };
 
+    // Helper: compute greedy insertion plan for all orders of mp into courier k
+    // Optimized version with cached route costs
+    auto plan_insert_mp_into_courier = [&](const MPState& s, int mp, int k,
+                                           std::vector<int>& positions_out) -> std::pair<bool,long long> {
+        const auto& orders = (mp < (int)mp_orders.size()) ? mp_orders[mp] : std::vector<int>{};
+        positions_out.clear();
+        if (orders.empty()) return {false, 0};
+        
+        std::vector<int> temp_r = s.routes[k];
+        long long current_cost = compute_route_cost(order_dist, service_mp, k, temp_r, s.order_to_mp);
+        long long total_delta = 0;
+        
+        for (int ord : orders) {
+            long long best_delta = std::numeric_limits<long long>::max();
+            int best_pos = -1;
+            
+            for (int pos = 0; pos <= (int)temp_r.size(); ++pos) {
+                long long delta = insert_delta_order(order_dist, temp_r, pos, ord) + service_mp.get(k, mp);
+                long long new_cost = current_cost + delta;
+                
+                if (new_cost <= s.travel_time_limit && delta < best_delta) { 
+                    best_delta = delta; 
+                    best_pos = pos; 
+                }
+            }
+            
+            if (best_pos < 0) return {false, 0};
+            total_delta += best_delta;
+            current_cost += best_delta;
+            temp_r.insert(temp_r.begin() + best_pos, ord);
+            positions_out.push_back(best_pos);
+        }
+        return {true, total_delta};
+    };
+
     auto repair_owner_greedy = [&](const MPState& s, std::mt19937& rng) {
         MPState out = s;
         std::shuffle(out.unassigned_mps.begin(), out.unassigned_mps.end(), rng);
@@ -417,30 +454,6 @@ int main(int argc, char* argv[]) {
         }
         out.unassigned_mps.clear();
         return out;
-    };
-
-    // Helper: compute greedy insertion plan for all orders of mp into courier k
-    auto plan_insert_mp_into_courier = [&](const MPState& s, int mp, int k,
-                                           std::vector<int>& positions_out) -> std::pair<bool,long long> {
-        const auto& orders = (mp < (int)mp_orders.size()) ? mp_orders[mp] : std::vector<int>{};
-        positions_out.clear();
-        if (orders.empty()) return {false, 0};
-        std::vector<int> temp_r = s.routes[k];
-        long long total_delta = 0;
-        for (int ord : orders) {
-            long long best_delta = std::numeric_limits<long long>::max();
-            int best_pos = -1;
-            for (int pos = 0; pos <= (int)temp_r.size(); ++pos) {
-                long long delta = insert_delta_order(order_dist, temp_r, pos, ord) + service_mp.get(k, mp);
-                long long new_cost = compute_route_cost(order_dist, service_mp, k, temp_r, s.order_to_mp) + delta;
-                if (new_cost <= s.travel_time_limit && delta < best_delta) { best_delta = delta; best_pos = pos; }
-            }
-            if (best_pos < 0) return {false, 0};
-            total_delta += best_delta;
-            temp_r.insert(temp_r.begin() + best_pos, ord);
-            positions_out.push_back(best_pos);
-        }
-        return {true, total_delta};
     };
 
     // Repair: regret insertion (max difference between best and 2nd best)
