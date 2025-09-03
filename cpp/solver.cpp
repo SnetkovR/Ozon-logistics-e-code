@@ -788,16 +788,21 @@ int main(int argc, char *argv[])
     // solver.add_destroy_operator(destroy_clear_courier);
     solver.add_destroy_operator(destroy_remove_worst_mp);
     solver.add_destroy_operator(remove_random_related(1, 2));
+    solver.add_destroy_operator(remove_random_related(1, 3));
+    solver.add_destroy_operator(remove_random_related(1, 4));
+    solver.add_destroy_operator(remove_random_related(2, 2));
     // Repair operators
     solver.add_repair_operator(repair_owner_greedy);
     solver.add_repair_operator(repair_regret);
     solver.add_repair_operator(make_repair_cluster(2));
     solver.add_repair_operator(make_repair_cluster(3));
     solver.add_repair_operator(make_repair_cluster(4));
+    solver.add_repair_operator(make_repair_cluster(5));
+    solver.add_repair_operator(make_repair_cluster(6));
 
     AlphaUCBConfig cfg;
-    cfg.num_destroy = 3;
-    cfg.num_repair = 5;
+    cfg.num_destroy = 6;
+    cfg.num_repair = 7;
     cfg.destroy_names = {"remove_random_mp", "remove_worst_mp", "remove_random_related(1,2)"};
     cfg.repair_names = {"owner_greedy", "regret", "cluster_k2", "cluster_k3", "cluster_k4"};
     cfg.alpha = 0.1;
@@ -805,10 +810,9 @@ int main(int argc, char *argv[])
     HillClimbing<MPState> accept;
     // SimulatedAnnealing<MPState> accept(1000, 0.99, 1e-9);
 
-    auto res = solver.iterate(init, selector, accept, 5000, /*log_each_iteration=*/true);
+    auto res = solver.iterate(init, selector, accept, 30000, /*log_each_iteration=*/true);
     std::cout << "Initial obj: " << init.objective() << "\n";
     std::cout << "Best obj:    " << res.best.objective() << "\n";
-    res.best.print_load_balance_stats();
     // Save final best routes to text for post-processing
     save_routes_txt(out_routes_path.c_str(), res.best.routes);
 
