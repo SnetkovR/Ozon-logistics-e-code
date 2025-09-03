@@ -42,6 +42,7 @@ int main(int argc, char *argv[])
     std::string mp_orders_path;
     std::string initial_routes_path;
     std::string out_routes_path;
+    unsigned int seed = 321; // default seed
 
     // CLI parse: --key value or --key=value
     auto parse_kv = [&](const char *arg, const char *key, std::string &target)
@@ -104,12 +105,17 @@ int main(int argc, char *argv[])
             set_arg(out_routes_path, argv[++i]);
             continue;
         }
+        if (std::strcmp(a, "--seed") == 0 && i + 1 < argc)
+        {
+            seed = std::stoul(argv[++i]);
+            continue;
+        }
     }
 
     // Env fallbacks
     set_from_env_if_empty(order_dist_path, "ORDER_DIST", "data/processed/order_distances.bin");
     set_from_env_if_empty(service_time_path, "SERVICE_TIME", "data/processed/service_time_matrix.txt");
-    set_from_env_if_empty(mp_dist_path, "MP_DIST", "data/processed/mp_dist_min.bin");
+    set_from_env_if_empty(mp_dist_path, "MP_DIST", "data/processed/mp_dist_avg.bin");
     set_from_env_if_empty(mp_orders_path, "MP_ORDERS", "data/processed/micropolygon_orders.txt");
     set_from_env_if_empty(initial_routes_path, "INITIAL_ROUTES", "data/processed/initial_routes.txt");
     set_from_env_if_empty(out_routes_path, "OUT_ROUTES", "data/processed/optimized_routes.txt");
@@ -802,11 +808,12 @@ int main(int argc, char *argv[])
     ALNS<MPState> solver(123);  // Тот же seed что и для операторов
     // Destroy operators
     solver.add_destroy_operator(destroy_remove_random_mp);
-    solver.add_destroy_operator(destroy_clear_courier);
+    // solver.add_destroy_operator(destroy_clear_courier);
     solver.add_destroy_operator(destroy_remove_worst_mp);
     solver.add_destroy_operator(remove_random_related(1, 2));
     solver.add_destroy_operator(remove_random_related(1, 3));
     solver.add_destroy_operator(remove_random_related(1, 4));
+    solver.add_destroy_operator(remove_random_related(2, 2));
     // Repair operators
     solver.add_repair_operator(repair_owner_greedy);
     solver.add_repair_operator(repair_regret);

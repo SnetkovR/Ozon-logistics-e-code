@@ -181,5 +181,3 @@ inline long long compute_route_cost(const Int32Matrix& dist,
     }
     return route_cost;
 }
-
-

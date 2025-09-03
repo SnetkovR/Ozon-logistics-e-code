@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Полный пайплайн: препроцессинг -> Python решение -> TSP -> перераспределение короткого маршрута -> балансировка нагрузки -> C++ ALNS -> финальный solution.json
+# Полный пайплайн: препроцессинг -> Python решение -> C++ оптимизация -> финальный solution.json
 
 # Засекаем время начала
 START_TIME=$(date +%s)
@@ -172,20 +172,33 @@ else:
 "
 
 log '📤 Экспорт оптимизированных маршрутов в формат соревнования...'
+for run_number in 1 2 3 4
+do
 python3 bin/routes_to_competition.py \
-  --routes optimized_routes.txt \
+  --routes "$OUT_DIR/parallel_solutions/routes_$run_number.txt" \
   --orders-map "$OUT_DIR/order_id_map.txt" \
   --couriers-map "$OUT_DIR/courier_id_map.txt" \
-  --out "$OUT_DIR/optimized_solution.json"
+  --out "$OUT_DIR/parallel_solutions/optimized_solution_$run_number.json"
+done
 
-log '📤 Экспорт оптимизированных маршрутов в формат соревнования...'
+for run_number in 1 2 3 4
+do
 python3 bin/print_results.py \
-  --input "$OUT_DIR/optimized_solution.json" \
+  --input "$OUT_DIR/parallel_solutions/optimized_solution_$run_number.json" \
+  --orders "$ORDERS_FILE" \
+  --couriers "$COURIERS_FILE"
+done
+
+# Выбираем лучшее решение (с наименьшим total time)
+log '🔍 Выбор лучшего решения из 4 вариантов по total time...'
+python3 bin/parallel_solution_manager.py \
+  --parallel-dir "$OUT_DIR/parallel_solutions" \
+  --final-solution "$FINAL_SOLUTION_PATH" \
   --orders "$ORDERS_FILE" \
   --couriers "$COURIERS_FILE"
 
-log "📄 Копирование финального решения в $FINAL_SOLUTION_PATH..."
-cp "$OUT_DIR/optimized_solution.json" "$FINAL_SOLUTION_PATH"
+
+log "📄 Финальное решение уже скопировано в $FINAL_SOLUTION_PATH через parallel_solution_manager.py"
 
 log '✅ Пайплайн завершен!'
 
