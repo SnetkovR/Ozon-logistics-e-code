@@ -263,6 +263,68 @@ class RouteBalancer:
         
         return best_transfer
     
+    def find_all_transfer_candidates(self, heavy_routes: List[Dict], light_routes: List[Dict]) -> List[Dict]:
+        """Find all possible transfer candidates"""
+        all_candidates = []
+        
+        for heavy_route in heavy_routes:
+            for light_route in light_routes:
+                if heavy_route["courier_id"] == light_route["courier_id"]:
+                    continue
+                
+                transfer_result = self._try_transfer(heavy_route, light_route)
+                if not transfer_result:
+                    continue
+                
+                # Calculate new state
+                new_heavy_dd = transfer_result["new_heavy_route"]["dd"]
+                new_light_dd = transfer_result["new_light_route"]["dd"]
+                
+                # Calculate new ratio
+                all_dds = [
+                    r["dd"] for r in self.current_routes 
+                    if r["courier_id"] not in [heavy_route["courier_id"], light_route["courier_id"]]
+                ]
+                all_dds.extend([new_heavy_dd, new_light_dd])
+                new_min_dd = min(all_dds)
+                new_max_dd = max(all_dds)
+                new_ratio = new_max_dd / new_min_dd if new_min_dd > 0 else float('inf')
+                
+                # Calculate metrics
+                ratio_improvement = self.current_ratio - new_ratio
+                total_dd_increase = (new_heavy_dd + new_light_dd) - (heavy_route["dd"] + light_route["dd"])
+                
+                # Smart scoring based on current state - balanced approach for convergence
+                if self.current_ratio > 1.5:
+                    score = ratio_improvement * 100000 - (abs(total_dd_increase) ** 0.5)  # Balanced penalty
+                elif self.current_ratio > 1.4:
+                    score = ratio_improvement * 50000 - (abs(total_dd_increase) ** 0.6)  # Standard penalty when far
+                elif self.current_ratio > 1.35:
+                    score = ratio_improvement * 20000 - (abs(total_dd_increase) ** 0.7)  # Standard penalty when far
+                else:
+                    score = ratio_improvement * 10000 - (abs(total_dd_increase) ** 0.6)  # Less strict penalty near goal for convergence
+                
+                # Accept transfers that improve the ratio, with adaptive total_dd increase limits
+                if self.current_ratio > 1.35:
+                    max_acceptable_increase = 5000  # Standard limit when far from goal
+                else:
+                    max_acceptable_increase = 7000  # Higher limit when close to goal for convergence
+                
+                if (total_dd_increase <= max_acceptable_increase and 
+                    ratio_improvement > 0.0001):  # Reduced threshold for better progress
+                    candidate = {
+                        "transfer_result": transfer_result,
+                        "score": score,
+                        "ratio_improvement": ratio_improvement,
+                        "total_dd_increase": total_dd_increase,
+                        "mp_id": transfer_result["mp_id"]
+                    }
+                    all_candidates.append(candidate)
+        
+        # Sort by score (descending)
+        all_candidates.sort(key=lambda x: x["score"], reverse=True)
+        return all_candidates
+    
     def _try_transfer(self, heavy_route: Dict, light_route: Dict) -> Optional[Dict]:
         """Try to transfer orders from heavy route to light route"""
         heavy_route_ids = heavy_route["route"][1:-1]  # Remove warehouse
@@ -317,7 +379,8 @@ class RouteBalancer:
                     },
                     "transferred_orders": order_ids,
                     "target_courier_id": light_route["courier_id"],
-                    "transfer_signature": transfer_signature
+                    "transfer_signature": transfer_signature,
+                    "mp_id": mpid  # Add mp_id field
                 }
         
         return None
@@ -345,8 +408,8 @@ class RouteBalancer:
             self.applied_transfers.add(transfer_result["transfer_signature"])
     
     def balance_routes(self) -> Dict:
-        """Main balancing function"""
-        print("Starting route balancing...")
+        """Main balancing function - creates diverse states for ALNS"""
+        print("Starting route balancing for diverse ALNS starting points...")
         
         # Initial analysis
         initial_state = self.analyze_current_state()
@@ -357,42 +420,43 @@ class RouteBalancer:
         print(f"Initial ratio: {self.current_ratio:.2f} (target: {self.target_ratio})")
         print(f"Initial total dd: {initial_total_dd}")
         
-        # Main balancing loop
-        for iteration in range(self.max_iterations):
-            print(f"\n--- Iteration {iteration + 1} ---")
-            
-            # Recalculate metrics
-            for route in self.current_routes:
-                distance, dd = self.calculate_route_metrics(route["route"], route["courier_id"])
-                route["distance"] = distance
-                route["dd"] = dd
-            
-            # Sort and analyze current state
-            self.current_routes.sort(key=lambda x: x["dd"])
-            min_dd = self.current_routes[0]["dd"]
-            max_dd = self.current_routes[-1]["dd"]
-            self.current_ratio = max_dd / min_dd if min_dd > 0 else float('inf')
-            
-            print(f"Current ratio: {self.current_ratio:.2f}")
-            
-            # Check if target achieved - stop immediately to minimize total_dd degradation
-            if self.current_ratio <= self.target_ratio:
-                print(f"Target ratio achieved in iteration {iteration + 1}!")
-                print(f"Stopping immediately to minimize total_dd degradation")
-                break
-            
-            # Find routes that need rebalancing
-            target_max_dd = min_dd * self.target_ratio
-            heavy_routes = [r for r in self.current_routes if r["dd"] > target_max_dd]
-            light_routes = [r for r in self.current_routes if r["dd"] <= target_max_dd]
-            
-            if not heavy_routes:
-                print("No more heavy routes to rebalance!")
-                break
-            
-            # Try to find and apply transfers
+        # Store diverse states for ALNS
+        diverse_states = []
+        
+        # Add initial state as first option
+        diverse_states.append({
+            "routes": [route.copy() for route in self.current_routes],
+            "ratio": self.current_ratio,
+            "total_dd": initial_total_dd,
+            "description": "Initial state"
+        })
+        
+        # Do only 1 iteration to create diverse states (ORIGINAL LOGIC)
+        print(f"\n--- Iteration 1 ---")
+        
+        # Recalculate metrics
+        for route in self.current_routes:
+            distance, dd = self.calculate_route_metrics(route["route"], route["courier_id"])
+            route["distance"] = distance
+            route["dd"] = dd
+        
+        # Sort and analyze current state
+        self.current_routes.sort(key=lambda x: x["dd"])
+        min_dd = self.current_routes[0]["dd"]
+        max_dd = self.current_routes[-1]["dd"]
+        self.current_ratio = max_dd / min_dd if min_dd > 0 else float('inf')
+        
+        print(f"Current ratio: {self.current_ratio:.2f}")
+        
+        # Find routes that need rebalancing
+        target_max_dd = min_dd * self.target_ratio
+        heavy_routes = [r for r in self.current_routes if r["dd"] > target_max_dd]
+        light_routes = [r for r in self.current_routes if r["dd"] <= target_max_dd]
+        
+        if heavy_routes:
+            # Try to find and apply transfers (ORIGINAL SEQUENTIAL LOGIC)
             transfers_made = 0
-            for _ in range(self.max_transfers_per_iteration):
+            for transfer_num in range(self.max_transfers_per_iteration):
                 transfer_candidate = self.find_transfer_candidates(heavy_routes, light_routes)
                 
                 if not transfer_candidate:
@@ -403,31 +467,51 @@ class RouteBalancer:
                 self.apply_transfer(transfer_candidate)
                 transfers_made += 1
                 
-                # Recalculate heavy and light routes
+                # Recalculate metrics after transfer
+                for route in self.current_routes:
+                    distance, dd = self.calculate_route_metrics(route["route"], route["courier_id"])
+                    route["distance"] = distance
+                    route["dd"] = dd
+                
+                # Sort and recalculate ratio
+                self.current_routes.sort(key=lambda x: x["dd"])
+                min_dd = self.current_routes[0]["dd"]
+                max_dd = self.current_routes[-1]["dd"]
+                new_ratio = max_dd / min_dd if min_dd > 0 else float('inf')
+                current_total_dd = sum(r["dd"] for r in self.current_routes)
+                
+                # Store this state if ratio <= 1.3
+                if new_ratio <= self.target_ratio:
+                    diverse_states.append({
+                        "routes": [route.copy() for route in self.current_routes],
+                        "ratio": new_ratio,
+                        "total_dd": current_total_dd,
+                        "description": f"After transfer {transfer_num + 1} (ratio: {new_ratio:.2f})"
+                    })
+                    print(f"  ✅ Found good state after transfer {transfer_num + 1}: ratio {new_ratio:.2f}")
+                
+                # Recalculate heavy and light routes for next iteration
                 heavy_routes = [r for r in self.current_routes if r["dd"] > target_max_dd]
                 light_routes = [r for r in self.current_routes if r["dd"] <= target_max_dd]
                 
                 if not heavy_routes:
                     break
-            
-            if transfers_made == 0:
-                print("  No transfers made in this iteration")
-                # Continue to next iteration to try again
         
-        # Final results
-        final_total_dd = sum(r["dd"] for r in self.current_routes)
-        total_dd_degradation = final_total_dd - initial_total_dd
+        # Take top 4 states (sorted by ratio, then by total_dd)
+        top_4_states = sorted(diverse_states, key=lambda x: (x['ratio'], x['total_dd']))[:4]
         
-        print(f"\n=== Final Results ===")
-        print(f"Initial total dd: {initial_total_dd}")
-        print(f"Final total dd: {final_total_dd}")
-        print(f"Total dd degradation: {total_dd_degradation:.0f}")
-        print(f"Final ratio: {self.current_ratio:.2f}")
+        print(f"\n=== Created {len(top_4_states)} diverse states for ALNS ===")
+        for i, state in enumerate(top_4_states):
+            print(f"State {i+1}: {state['description']} - ratio: {state['ratio']:.2f}, total_dd: {state['total_dd']}")
+        
+        # Return the best state (lowest ratio)
+        best_state = min(top_4_states, key=lambda x: x['ratio'])
         
         return {
-            "routes": self.current_routes,
-            "final_ratio": self.current_ratio,
-            "total_dd_degradation": total_dd_degradation
+            "routes": best_state["routes"],
+            "final_ratio": best_state["ratio"],
+            "total_dd_degradation": best_state["total_dd"] - initial_total_dd,
+            "diverse_states": top_4_states  # Include all states for ALNS
         }
     
     def save_balanced_solution(self, output_file: str):
@@ -446,6 +530,25 @@ class RouteBalancer:
             json.dump(output_data, f, ensure_ascii=False, indent=2)
         
         print(f"Balanced solution saved to {output_file}")
+    
+    def save_diverse_states(self, diverse_states: List[Dict], base_filename: str):
+        """Save all diverse states for ALNS starting points"""
+        for i, state in enumerate(diverse_states):
+            filename = f"{base_filename}_state_{i+1}.json"
+            output_data = {
+                "routes": [
+                    {
+                        "courier_id": route["courier_id"],
+                        "route": route["route"]
+                    }
+                    for route in state["routes"]
+                ]
+            }
+            
+            with open(filename, 'w', encoding='utf-8') as f:
+                json.dump(output_data, f, ensure_ascii=False, indent=2)
+            
+            print(f"Diverse state {i+1} saved to {filename} (ratio: {state['ratio']:.2f})")
     
     def close(self):
         """Close database connection"""
@@ -478,13 +581,18 @@ def main():
         # Balance routes
         result = balancer.balance_routes()
         
-        # Save result
+        # Save best result
         balancer.save_balanced_solution(args.output)
+        
+        # Save all diverse states for ALNS
+        if 'diverse_states' in result:
+            balancer.save_diverse_states(result['diverse_states'], args.output.replace('.json', ''))
         
         # Print summary
         print(f"\nSummary:")
         print(f"Final ratio: {result['final_ratio']:.2f}")
         print(f"Total dd degradation: {result['total_dd_degradation']:.0f}")
+        print(f"Created {len(result.get('diverse_states', []))} diverse states for ALNS")
         
         if result['final_ratio'] <= 1.3:
             print("✅ Target ratio achieved!")

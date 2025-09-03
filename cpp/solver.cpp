@@ -3,6 +3,9 @@
 #include <iostream>
 #include <cstdlib>
 #include <cstring>
+#include <future>
+#include <vector>
+#include <algorithm>
 
 using namespace alns_min;
 
@@ -166,10 +169,20 @@ int main(int argc, char *argv[])
     init.dist = &order_dist;
     init.service = &service_mp;
     init.travel_time_limit = 43200;
-    init.routes.assign(K, {});
+    
+    // Детерминированная инициализация всех структур
+    init.routes.clear();
+    init.routes.reserve(K);
+    for (int i = 0; i < K; ++i) {
+        init.routes.emplace_back();
+    }
+    
     const int N_orders = static_cast<int>(order_dist.rows) - 1; // node 0 is warehouse
-    init.order_to_mp.assign(N_orders, 0);
-    init.mp_owner.assign(M, -1);
+    init.order_to_mp.clear();
+    init.order_to_mp.resize(N_orders, 0);
+    init.mp_owner.clear();
+    init.mp_owner.resize(M, -1);
+    init.unassigned_mps.clear();
 
     // attempt to load pre-exported initial routes
     {
@@ -306,12 +319,15 @@ int main(int argc, char *argv[])
     std::cout << "Unassigned micropolygons: " << init.unassigned_mps.size() << std::endl;
 
     // Operators
-    // std::mt19937 rng(123);
+    std::mt19937 rng(123);  // Фиксированный seed для воспроизводимости
+    
+    // Создаем распределения один раз для детерминизма
+    std::uniform_int_distribution<int> mpd(0, M - 1);
+    std::uniform_int_distribution<size_t> kd(0, K - 1);
     auto destroy_remove_random_mp = [&](const MPState &s, std::mt19937 &rng)
     {
         MPState out = s;
         // pick random micropolygon that exists in any route, remove all its orders from that courier
-        std::uniform_int_distribution<int> mpd(0, M - 1);
         int mp = mpd(rng);
         for (int k = 0; k < K; ++k)
         {
@@ -348,8 +364,9 @@ int main(int argc, char *argv[])
                 non_empty.push_back(k);
         if (non_empty.empty())
             return out;
-        std::uniform_int_distribution<size_t> kd(0, non_empty.size() - 1);
-        int k = non_empty[kd(rng)];
+        // Используем предварительно созданное распределение
+        std::uniform_int_distribution<size_t> local_kd(0, non_empty.size() - 1);
+        int k = non_empty[local_kd(rng)];
         // collect unique micropolygons on this route
         std::vector<char> seen(M, 0);
         for (int ord : out.routes[k])
@@ -788,7 +805,7 @@ int main(int argc, char *argv[])
         };
     };
 
-    ALNS<MPState> solver(seed);
+    ALNS<MPState> solver(123);  // Тот же seed что и для операторов
     // Destroy operators
     solver.add_destroy_operator(destroy_remove_random_mp);
     // solver.add_destroy_operator(destroy_clear_courier);
@@ -807,18 +824,70 @@ int main(int argc, char *argv[])
     solver.add_repair_operator(make_repair_cluster(6));
 
     AlphaUCBConfig cfg;
-    cfg.num_destroy = 6;
-    cfg.num_repair = 7;
-    cfg.destroy_names = {"remove_random_mp", "remove_worst_mp", "remove_random_related(1,2)"};
-    cfg.repair_names = {"owner_greedy", "regret", "cluster_k2", "cluster_k3", "cluster_k4"};
+    cfg.num_destroy = 6;  // 6 destroy операторов
+    cfg.num_repair = 7;   // 7 repair операторов
+    // Имена не указываем - будут использоваться автоматически D0, D1, ..., R0, R1, ...
     cfg.alpha = 0.1;
     AlphaUCB<MPState> selector(cfg);
     HillClimbing<MPState> accept;
     // SimulatedAnnealing<MPState> accept(1000, 0.99, 1e-9);
 
-    auto res = solver.iterate(init, selector, accept, 33220, /*log_each_iteration=*/true);
+    // Функция для запуска ALNS с заданным seed
+    auto run_alns = [&](int seed, bool verbose = false) -> ALNS<MPState>::Result {
+        if (verbose) std::cout << "Starting ALNS with seed " << seed << std::endl;
+        
+        // Создаем новый генератор с заданным seed
+        std::mt19937 local_rng(seed);
+        
+        // Создаем новый селектор
+        AlphaUCB<MPState> local_selector(cfg);
+        
+        // Создаем новый ALNS solver
+        ALNS<MPState> local_solver(seed);
+        local_solver.add_destroy_operator(destroy_remove_random_mp);
+        local_solver.add_destroy_operator(destroy_clear_courier);
+        local_solver.add_destroy_operator(destroy_remove_worst_mp);
+        local_solver.add_destroy_operator(remove_random_related(1, 2));
+        local_solver.add_destroy_operator(remove_random_related(1, 3));
+        local_solver.add_destroy_operator(remove_random_related(1, 4));
+        local_solver.add_repair_operator(repair_owner_greedy);
+        local_solver.add_repair_operator(repair_regret);
+        local_solver.add_repair_operator(make_repair_cluster(2));
+        local_solver.add_repair_operator(make_repair_cluster(3));
+        local_solver.add_repair_operator(make_repair_cluster(4));
+        local_solver.add_repair_operator(make_repair_cluster(5));
+        local_solver.add_repair_operator(make_repair_cluster(6));
+        
+        // Запускаем ALNS
+        return local_solver.iterate(init, local_selector, accept, 20000, verbose ? 1000 : 0);
+    };
+    
     std::cout << "Initial obj: " << init.objective() << "\n";
-    std::cout << "Best obj:    " << res.best.objective() << "\n";
+    
+    // Запускаем 4 ALNS параллельно с разными seeds
+    std::vector<std::future<ALNS<MPState>::Result>> futures;
+    std::vector<int> seeds = {123, 456, 789, 101112};
+    
+    for (int seed : seeds) {
+        futures.push_back(std::async(std::launch::async, run_alns, seed, false));
+    }
+    
+    // Собираем результаты
+    std::vector<ALNS<MPState>::Result> results;
+    for (auto& future : futures) {
+        results.push_back(future.get());
+    }
+    
+    // Находим лучшее решение
+    auto best_result = *std::min_element(results.begin(), results.end(), 
+        [](const ALNS<MPState>::Result& a, const ALNS<MPState>::Result& b) {
+            return a.best.objective() < b.best.objective();
+        });
+    
+    std::cout << "Best obj from 4 parallel runs: " << best_result.best.objective() << "\n";
+    
+    auto res = best_result;
+    // res.best.print_load_balance_stats();
     // Save final best routes to text for post-processing
     save_routes_txt(out_routes_path.c_str(), res.best.routes);
 

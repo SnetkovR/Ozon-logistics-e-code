@@ -11,9 +11,9 @@ log() { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 # Директория с исходными данными (можно переопределить через DATA_DIR)
 # Если переменная не задана, используем текущую директорию
 
-DATA_DIR=${DATA_DIR:-"/app/data/test"}
+DATA_DIR=${DATA_DIR:-"data/test"}
 OUT_DIR=${OUT_DIR:-data/processed}
-FINAL_SOLUTION_PATH=${FINAL_SOLUTION_PATH:-"/app/data/solution.json"}
+FINAL_SOLUTION_PATH=${FINAL_SOLUTION_PATH:-"data/solution.json"}
 export PYTHONPATH=.
 
 # Пути к входным данным
@@ -77,7 +77,7 @@ python3 bin/print_results.py \
   --input solution_tsp.json
 
 log '🔄 Перераспределение самого короткого маршрута...'
-python3 bin/redistribute_shortest_route.py \
+python3 redistribute_shortest_route.py \
   --input solution_tsp.json \
   --output solution_tsp_redistributed.json \
   --orders "$ORDERS_FILE" \
@@ -90,7 +90,7 @@ python3 bin/print_results.py \
   --input solution_tsp_redistributed.json
 
 log '⚖️ Балансировка нагрузки после перераспределения...'
-python3 bin/load_balancer_improved.py \
+python3 load_balancer_improved.py \
   --solution solution_tsp_redistributed.json \
   --orders "$ORDERS_FILE" \
   --couriers "$COURIERS_FILE" \
@@ -101,63 +101,75 @@ log 'Промежуточный результат после балансиро
 python3 bin/print_results.py \
   --input solution_tsp_balanced.json
 
-log '📋 Экспорт начальных маршрутов для C++ решателя...'
-python3 bin/export_initial_routes.py \
-  --solution solution_tsp.json \
-  --orders-map "$OUT_DIR/order_id_map.txt" \
-  --couriers-map "$OUT_DIR/courier_id_map.txt" \
-  --out "$OUT_DIR/initial_routes.txt"
+log '📋 Экспорт начальных маршрутов для C++ решателя (4 разных состояния)...'
+for i in {1..4}; do
+  python3 bin/export_initial_routes.py \
+    --solution solution_tsp_balanced_state_${i}.json \
+    --orders-map "$OUT_DIR/order_id_map.txt" \
+    --couriers-map "$OUT_DIR/courier_id_map.txt" \
+    --out "$OUT_DIR/initial_routes_${i}.txt"
+done
 
-log '🚀 Запуск ALNS на C++ в 4 параллельных процессах с разными seed-ами...'
-# Создаем директорию для параллельных решений
-mkdir -p "$OUT_DIR/parallel_solutions"
-  
-# Запускаем 4 параллельных процесса solver с разными seed'ами
-log '  Instance 1: seed=12345'
-log '  Instance 2: seed=23456'
-log '  Instance 3: seed=34567'
-log '  Instance 4: seed=45678'
-(
-  bin/solver \
-    --order-dist "$OUT_DIR/order_distances.bin" \
-    --service-time "$OUT_DIR/service_time_matrix.txt" \
-    --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
-    --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
-    --initial-routes "$OUT_DIR/initial_routes.txt" \
-    --out-routes "$OUT_DIR/parallel_solutions/routes_1.txt" \
-    --seed 12345 &
-  
-  bin/solver \
-    --order-dist "$OUT_DIR/order_distances.bin" \
-    --service-time "$OUT_DIR/service_time_matrix.txt" \
-    --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
-    --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
-    --initial-routes "$OUT_DIR/initial_routes.txt" \
-    --out-routes "$OUT_DIR/parallel_solutions/routes_2.txt" \
-    --seed 23456 &
-  
-  bin/solver \
-    --order-dist "$OUT_DIR/order_distances.bin" \
-    --service-time "$OUT_DIR/service_time_matrix.txt" \
-    --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
-    --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
-    --initial-routes "$OUT_DIR/initial_routes.txt" \
-    --out-routes "$OUT_DIR/parallel_solutions/routes_3.txt" \
-    --seed 34567 &
-  
-  bin/solver \
-    --order-dist "$OUT_DIR/order_distances.bin" \
-    --service-time "$OUT_DIR/service_time_matrix.txt" \
-    --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
-    --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
-    --initial-routes "$OUT_DIR/initial_routes.txt" \
-    --out-routes "$OUT_DIR/parallel_solutions/routes_4.txt" \
-    --seed 45678 &
-  
-  wait
-)
+log '🚀 Запуск ALNS на C++ (4 параллельных процесса с разными начальными состояниями)...'
+# Запускаем 4 ALNS процесса параллельно с разными начальными состояниями
+bin/solver \
+  --order-dist "$OUT_DIR/order_distances.bin" \
+  --service-time "$OUT_DIR/service_time_matrix.txt" \
+  --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
+  --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
+  --initial-routes "$OUT_DIR/initial_routes_1.txt" \
+  --out-routes optimized_routes_1.txt &
 
-log '✅ Все 4 параллельных процесса завершены'
+bin/solver \
+  --order-dist "$OUT_DIR/order_distances.bin" \
+  --service-time "$OUT_DIR/service_time_matrix.txt" \
+  --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
+  --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
+  --initial-routes "$OUT_DIR/initial_routes_2.txt" \
+  --out-routes optimized_routes_2.txt &
+
+bin/solver \
+  --order-dist "$OUT_DIR/order_distances.bin" \
+  --service-time "$OUT_DIR/service_time_matrix.txt" \
+  --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
+  --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
+  --initial-routes "$OUT_DIR/initial_routes_3.txt" \
+  --out-routes optimized_routes_3.txt &
+
+bin/solver \
+  --order-dist "$OUT_DIR/order_distances.bin" \
+  --service-time "$OUT_DIR/service_time_matrix.txt" \
+  --mp-dist "$OUT_DIR/mp_dist_avg.bin" \
+  --mp-orders "$OUT_DIR/micropolygon_orders.txt" \
+  --initial-routes "$OUT_DIR/initial_routes_4.txt" \
+  --out-routes optimized_routes_4.txt &
+
+# Ждем завершения всех процессов
+wait
+
+log '📊 Сравнение результатов 4 ALNS запусков...'
+# Сравниваем результаты и выбираем лучший
+python3 -c "
+import os
+best_file = None
+best_lines = float('inf')
+
+for i in range(1, 5):
+    file_path = f'optimized_routes_{i}.txt'
+    if os.path.exists(file_path):
+        with open(file_path, 'r') as f:
+            lines = len(f.readlines())
+        print(f'ALNS {i}: {lines} lines (less = better)')
+        if lines < best_lines:
+            best_lines = lines
+            best_file = file_path
+
+if best_file:
+    print(f'Best result: {best_file} ({best_lines} lines)')
+    os.system(f'cp {best_file} optimized_routes.txt')
+else:
+    print('No ALNS results found')
+"
 
 log '📤 Экспорт оптимизированных маршрутов в формат соревнования...'
 for run_number in 1 2 3 4
