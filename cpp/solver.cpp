@@ -816,7 +816,7 @@ int main(int argc, char *argv[])
     HillClimbing<MPState> accept;
     // SimulatedAnnealing<MPState> accept(1000, 0.99, 1e-9);
 
-    auto res = solver.iterate(init, selector, accept, 30000, /*log_each_iteration=*/true);
+    auto res = solver.iterate(init, selector, accept, 33220, /*log_each_iteration=*/true);
     std::cout << "Initial obj: " << init.objective() << "\n";
     std::cout << "Best obj:    " << res.best.objective() << "\n";
     // Save final best routes to text for post-processing
