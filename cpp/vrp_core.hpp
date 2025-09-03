@@ -69,9 +69,6 @@ struct VRPState {
         long long total = 0;
         const int K = static_cast<int>(routes.size());
         long long assigned_count = 0;
-        long long min_route_cost = std::numeric_limits<long long>::max();
-        long long max_route_cost = 0;
-        int nonempty_routes = 0;
         for (int k = 0; k < K; ++k) {
             const auto& r = routes[k];
             long long route_cost = 0;
@@ -91,16 +88,10 @@ struct VRPState {
                     int mp = order_to_mp[ord];
                     route_cost += service->get(k, mp);
                 }
-                if (route_cost < min_route_cost) min_route_cost = route_cost;
-                if (route_cost > max_route_cost) max_route_cost = route_cost;
-                ++nonempty_routes;
             }
             if (route_cost > travel_time_limit) return INF; // infeasible
             total += route_cost;
             assigned_count += static_cast<long long>(r.size());
-        }
-        if (nonempty_routes >= 2) {
-            if (max_route_cost * 10 > min_route_cost * 13) return INF;
         }
         // penalty for unassigned orders
         long long n_orders = static_cast<long long>(order_to_mp.size());
